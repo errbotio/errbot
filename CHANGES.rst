@@ -11,6 +11,7 @@ v9.9.9 (unreleased)
 - chore: bump dependencies (#1774, #1777)
 - fix: lxc build (#1783)
 - chore: bump pyasn1 version (#1784)
+- fix: IRC log message when leaving a room (#1782)
 
 
 v6.2.1 (2026-06-06)

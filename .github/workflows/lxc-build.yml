@@ -45,4 +45,4 @@ jobs:
         with:
           name: errbot-lxc-image
           path: out/*
-          retention-days: 7
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 90 }}

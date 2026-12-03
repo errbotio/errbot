@@ -21,8 +21,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y debootstrap debian-archive-keyring
-          sudo snap install distrobuilder --classic
+          sudo apt-get install -y debootstrap debian-archive-keyring distrobuilder
 
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
@@ -46,4 +45,4 @@ jobs:
         with:
           name: errbot-lxc-image
           path: out/*
-          retention-days: 7
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 90 }}

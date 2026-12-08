@@ -2,11 +2,13 @@ import json
 import logging
 import os
 import socket
+import threading
 from time import sleep
 
 import pytest
 import requests
 
+import errbot.core_plugins
 
 log = logging.getLogger(__name__)
 
@@ -210,3 +212,319 @@ def test_lambda_webhook(webhook_testbot):
         requests.post("http://localhost:{}/lambda".format(WEBSERVER_PORT)).status_code
         == 200
     )
+
+
+def test_route_webhook_after_first_request(webhook_testbot):
+    from errbot import BotPlugin, webhook
+    from errbot.core_plugins.wsview import route
+
+    assert (
+        requests.post(
+            f"http://localhost:{WEBSERVER_PORT}/echo",
+            JSONOBJECT,
+        ).status_code
+        == 200
+    )
+    assert errbot.core_plugins.flask_app._got_first_request is True
+
+    class DynamicPlugin(BotPlugin):
+        @webhook("/dynamic/late_webhook")
+        def late_webhook(self, payload):
+            return "late webhook ok"
+
+        @webhook("/dynamic/late_webhook2")
+        def late_webhook2(self, payload):
+            return "late webhook2 ok"
+
+    plugin = DynamicPlugin(webhook_testbot.bot)
+    route(plugin)
+    assert errbot.core_plugins.flask_app._got_first_request is True
+
+    resp = requests.post(f"http://localhost:{WEBSERVER_PORT}/dynamic/late_webhook")
+    assert resp.status_code == 200
+    assert resp.text == "late webhook ok"
+
+    resp2 = requests.post(f"http://localhost:{WEBSERVER_PORT}/dynamic/late_webhook2")
+    assert resp2.status_code == 200
+    assert resp2.text == "late webhook2 ok"
+
+
+def test_route_webhook_concurrent_requests(webhook_testbot):
+    from errbot import BotPlugin, webhook
+    from errbot.core_plugins.wsview import route
+
+    assert (
+        requests.post(
+            f"http://localhost:{WEBSERVER_PORT}/echo",
+            JSONOBJECT,
+        ).status_code
+        == 200
+    )
+    assert errbot.core_plugins.flask_app._got_first_request is True
+
+    stop_event = threading.Event()
+    started_event = threading.Event()
+    request_errors = []
+    route_errors = []
+    served_requests = 0
+    counter_lock = threading.Lock()
+
+    def traffic_worker():
+        nonlocal served_requests
+        session = requests.Session()
+        while not stop_event.is_set():
+            try:
+                resp = session.post(
+                    f"http://localhost:{WEBSERVER_PORT}/echo",
+                    data="ping",
+                    timeout=2,
+                )
+                if resp.status_code != 200:
+                    request_errors.append(f"HTTP {resp.status_code}")
+                with counter_lock:
+                    served_requests += 1
+                started_event.set()
+            except Exception as exc:
+                if not stop_event.is_set():
+                    request_errors.append(repr(exc))
+
+    workers = [threading.Thread(target=traffic_worker, daemon=True) for _ in range(4)]
+    for worker in workers:
+        worker.start()
+
+    try:
+        assert started_event.wait(timeout=5)
+        for idx in range(50):
+
+            def _make_handler(i):
+                @webhook(f"/concurrent/hook_{i}")
+                def handler(self, payload):
+                    return f"concurrent-{i}"
+
+                handler.__name__ = f"concurrent_handler_{i}"
+                return handler
+
+            plugin_cls = type(
+                f"ConcurrentPlugin{idx}",
+                (BotPlugin,),
+                {f"concurrent_handler_{idx}": _make_handler(idx)},
+            )
+            try:
+                route(plugin_cls(webhook_testbot.bot))
+            except Exception as exc:
+                route_errors.append((idx, repr(exc)))
+    finally:
+        stop_event.set()
+        for worker in workers:
+            worker.join(timeout=5)
+
+    assert served_requests > 0
+    assert route_errors == []
+    assert request_errors == []
+    assert errbot.core_plugins.flask_app._got_first_request is True
+
+    resp = requests.post(f"http://localhost:{WEBSERVER_PORT}/concurrent/hook_49")
+    assert resp.status_code == 200
+    assert resp.text == "concurrent-49"
+
+
+def test_plugin_manager_activate_and_mixed_reload_after_first_request(
+    webhook_testbot, tmp_path
+):
+    assert (
+        requests.post(
+            f"http://localhost:{WEBSERVER_PORT}/echo",
+            JSONOBJECT,
+        ).status_code
+        == 200
+    )
+    assert errbot.core_plugins.flask_app._got_first_request is True
+
+    (tmp_path / "dynamic_lifecycle.plug").write_text(
+        "[Core]\nName = DynamicLifecycle\nModule = dynamic_lifecycle\n"
+        "[Python]\nVersion = 3\n"
+    )
+    plugin_py = tmp_path / "dynamic_lifecycle.py"
+    plugin_py.write_text(
+        "from errbot import BotPlugin, webhook\n"
+        "class DynamicLifecycle(BotPlugin):\n"
+        "    @webhook('/lifecycle/notify')\n"
+        "    def notify(self, payload):\n"
+        "        return 'v1_notify'\n"
+    )
+
+    pm = webhook_testbot.bot.plugin_manager
+    pm.update_plugin_places([str(tmp_path)])
+    assert pm.activate_non_started_plugins() == ""
+    assert errbot.core_plugins.flask_app._got_first_request is True
+
+    resp_v1 = requests.post(f"http://localhost:{WEBSERVER_PORT}/lifecycle/notify")
+    assert resp_v1.status_code == 200
+    assert resp_v1.text == "v1_notify"
+    assert "/lifecycle/notify" in webhook_testbot.exec_command("!webstatus")
+
+    # Reload plugin with both an updated existing webhook and a newly added webhook
+    plugin_py.write_text(
+        "from errbot import BotPlugin, webhook\n"
+        "class DynamicLifecycle(BotPlugin):\n"
+        "    @webhook('/lifecycle/notify')\n"
+        "    def notify(self, payload):\n"
+        "        return 'v2_notify'\n"
+        "    @webhook('/lifecycle/notify2')\n"
+        "    def notify2(self, payload):\n"
+        "        return 'v2_notify2'\n"
+    )
+    pm.reload_plugin_by_name("DynamicLifecycle")
+    assert errbot.core_plugins.flask_app._got_first_request is True
+
+    resp_v2 = requests.post(f"http://localhost:{WEBSERVER_PORT}/lifecycle/notify")
+    assert resp_v2.status_code == 200
+    assert resp_v2.text == "v2_notify"
+
+    resp_new = requests.post(f"http://localhost:{WEBSERVER_PORT}/lifecycle/notify2")
+    assert resp_new.status_code == 200
+    assert resp_new.text == "v2_notify2"
+
+
+def test_route_webhook_reload_updates_all_methods(webhook_testbot):
+    from errbot import BotPlugin, webhook
+    from errbot.core_plugins.wsview import route
+
+    class MultiWebhookPlugin(BotPlugin):
+        @webhook("/reload/w1")
+        def w1(self, payload):
+            return "v1_w1"
+
+        @webhook("/reload/w2")
+        def w2(self, payload):
+            return "v1_w2"
+
+    plugin_v1 = MultiWebhookPlugin(webhook_testbot.bot)
+    route(plugin_v1)
+
+    assert requests.post(f"http://localhost:{WEBSERVER_PORT}/reload/w1").text == "v1_w1"
+    assert requests.post(f"http://localhost:{WEBSERVER_PORT}/reload/w2").text == "v1_w2"
+
+    class MultiWebhookPluginV2(BotPlugin):
+        @webhook("/reload/w1")
+        def w1(self, payload):
+            return "v2_w1"
+
+        @webhook("/reload/w2")
+        def w2(self, payload):
+            return "v2_w2"
+
+    plugin_v2 = MultiWebhookPluginV2(webhook_testbot.bot)
+    route(plugin_v2)
+
+    assert requests.post(f"http://localhost:{WEBSERVER_PORT}/reload/w1").text == "v2_w1"
+    assert requests.post(f"http://localhost:{WEBSERVER_PORT}/reload/w2").text == "v2_w2"
+
+
+def test_route_same_uri_distinct_methods_and_reload(webhook_testbot):
+    from errbot import BotPlugin, webhook
+    from errbot.core_plugins.wsview import route
+
+    assert (
+        requests.post(
+            f"http://localhost:{WEBSERVER_PORT}/echo",
+            JSONOBJECT,
+        ).status_code
+        == 200
+    )
+
+    class SameUriPluginV1(BotPlugin):
+        @webhook("/items", methods=("GET",))
+        def get_items(self, payload):
+            return "v1_get"
+
+        @webhook("/items", methods=("POST",))
+        def create_item(self, payload):
+            return "v1_post"
+
+    route(SameUriPluginV1(webhook_testbot.bot))
+
+    resp_get = requests.get(f"http://localhost:{WEBSERVER_PORT}/items")
+    assert resp_get.status_code == 200
+    assert resp_get.text == "v1_get"
+
+    resp_post = requests.post(f"http://localhost:{WEBSERVER_PORT}/items")
+    assert resp_post.status_code == 200
+    assert resp_post.text == "v1_post"
+
+    assert (
+        requests.delete(f"http://localhost:{WEBSERVER_PORT}/items").status_code == 405
+    )
+
+    class SameUriPluginV2(BotPlugin):
+        @webhook("/items", methods=("GET",))
+        def get_items(self, payload):
+            return "v2_get"
+
+        @webhook("/items", methods=("POST",))
+        def create_item(self, payload):
+            return "v2_post"
+
+    route(SameUriPluginV2(webhook_testbot.bot))
+
+    resp_get_v2 = requests.get(f"http://localhost:{WEBSERVER_PORT}/items")
+    assert resp_get_v2.status_code == 200
+    assert resp_get_v2.text == "v2_get"
+
+    resp_post_v2 = requests.post(f"http://localhost:{WEBSERVER_PORT}/items")
+    assert resp_post_v2.status_code == 200
+    assert resp_post_v2.text == "v2_post"
+
+
+def test_route_reload_with_expanded_and_changed_methods(webhook_testbot):
+    from errbot import BotPlugin, webhook
+    from errbot.core_plugins.wsview import route
+
+    class ExpandV1(BotPlugin):
+        @webhook("/verbs/expand", methods=("GET",))
+        def expand(self, payload):
+            return "v1"
+
+        @webhook("/verbs/switch", methods=("GET",))
+        def switch(self, payload):
+            return "v1_get"
+
+    route(ExpandV1(webhook_testbot.bot))
+
+    assert requests.get(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v1"
+    assert (
+        requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").status_code
+        == 405
+    )
+    assert (
+        requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/switch").status_code
+        == 405
+    )
+
+    class ExpandV2(BotPlugin):
+        @webhook("/verbs/expand", methods=("GET", "POST"))
+        def expand(self, payload):
+            return "v2"
+
+        @webhook("/verbs/switch", methods=("POST",))
+        def switch(self, payload):
+            return "v2_post"
+
+    route(ExpandV2(webhook_testbot.bot))
+
+    assert requests.get(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v2"
+    assert requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v2"
+    assert (
+        requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/switch").text
+        == "v2_post"
+    )
+
+    class ExpandV3(BotPlugin):
+        @webhook("/verbs/expand", methods=("GET", "POST"))
+        def expand(self, payload):
+            return "v3"
+
+    route(ExpandV3(webhook_testbot.bot))
+
+    assert requests.get(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v3"
+    assert requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v3"

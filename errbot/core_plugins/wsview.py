@@ -49,11 +49,16 @@ def route(obj):
                     func.__name__ + "_" + "_".join(verbs), func, form_param, raw
                 )
 
+                verb_set = {v.upper() for v in verbs}
+
                 # Update existing rule if present; otherwise register a new rule
-                for rule in flask_app.url_map._rules:
-                    if rule.rule == uri_rule:
-                        flask_app.view_functions[rule.endpoint] = callable_view
-                        break
+                for rule in flask_app.url_map.iter_rules():
+                    if rule.rule == uri_rule and rule.methods:
+                        if verb_set.issubset(rule.methods):
+                            flask_app.view_functions[rule.endpoint] = callable_view
+                            break
+                        if verb_set & (rule.methods - {"OPTIONS", "HEAD"}):
+                            flask_app.view_functions[rule.endpoint] = callable_view
                 else:
                     with flask_app.url_map._remap_lock:
                         flask_app.add_url_rule(

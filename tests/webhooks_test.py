@@ -419,3 +419,112 @@ def test_route_webhook_reload_updates_all_methods(webhook_testbot):
 
     assert requests.post(f"http://localhost:{WEBSERVER_PORT}/reload/w1").text == "v2_w1"
     assert requests.post(f"http://localhost:{WEBSERVER_PORT}/reload/w2").text == "v2_w2"
+
+
+def test_route_same_uri_distinct_methods_and_reload(webhook_testbot):
+    from errbot import BotPlugin, webhook
+    from errbot.core_plugins.wsview import route
+
+    assert (
+        requests.post(
+            f"http://localhost:{WEBSERVER_PORT}/echo",
+            JSONOBJECT,
+        ).status_code
+        == 200
+    )
+
+    class SameUriPluginV1(BotPlugin):
+        @webhook("/items", methods=("GET",))
+        def get_items(self, payload):
+            return "v1_get"
+
+        @webhook("/items", methods=("POST",))
+        def create_item(self, payload):
+            return "v1_post"
+
+    route(SameUriPluginV1(webhook_testbot.bot))
+
+    resp_get = requests.get(f"http://localhost:{WEBSERVER_PORT}/items")
+    assert resp_get.status_code == 200
+    assert resp_get.text == "v1_get"
+
+    resp_post = requests.post(f"http://localhost:{WEBSERVER_PORT}/items")
+    assert resp_post.status_code == 200
+    assert resp_post.text == "v1_post"
+
+    assert (
+        requests.delete(f"http://localhost:{WEBSERVER_PORT}/items").status_code == 405
+    )
+
+    class SameUriPluginV2(BotPlugin):
+        @webhook("/items", methods=("GET",))
+        def get_items(self, payload):
+            return "v2_get"
+
+        @webhook("/items", methods=("POST",))
+        def create_item(self, payload):
+            return "v2_post"
+
+    route(SameUriPluginV2(webhook_testbot.bot))
+
+    resp_get_v2 = requests.get(f"http://localhost:{WEBSERVER_PORT}/items")
+    assert resp_get_v2.status_code == 200
+    assert resp_get_v2.text == "v2_get"
+
+    resp_post_v2 = requests.post(f"http://localhost:{WEBSERVER_PORT}/items")
+    assert resp_post_v2.status_code == 200
+    assert resp_post_v2.text == "v2_post"
+
+
+def test_route_reload_with_expanded_and_changed_methods(webhook_testbot):
+    from errbot import BotPlugin, webhook
+    from errbot.core_plugins.wsview import route
+
+    class ExpandV1(BotPlugin):
+        @webhook("/verbs/expand", methods=("GET",))
+        def expand(self, payload):
+            return "v1"
+
+        @webhook("/verbs/switch", methods=("GET",))
+        def switch(self, payload):
+            return "v1_get"
+
+    route(ExpandV1(webhook_testbot.bot))
+
+    assert requests.get(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v1"
+    assert (
+        requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").status_code
+        == 405
+    )
+    assert (
+        requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/switch").status_code
+        == 405
+    )
+
+    class ExpandV2(BotPlugin):
+        @webhook("/verbs/expand", methods=("GET", "POST"))
+        def expand(self, payload):
+            return "v2"
+
+        @webhook("/verbs/switch", methods=("POST",))
+        def switch(self, payload):
+            return "v2_post"
+
+    route(ExpandV2(webhook_testbot.bot))
+
+    assert requests.get(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v2"
+    assert requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v2"
+    assert (
+        requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/switch").text
+        == "v2_post"
+    )
+
+    class ExpandV3(BotPlugin):
+        @webhook("/verbs/expand", methods=("GET", "POST"))
+        def expand(self, payload):
+            return "v3"
+
+    route(ExpandV3(webhook_testbot.bot))
+
+    assert requests.get(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v3"
+    assert requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v3"

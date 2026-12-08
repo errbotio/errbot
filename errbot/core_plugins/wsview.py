@@ -1,14 +1,16 @@
 import logging
+import threading
 from inspect import getmembers, ismethod
 from json import loads
 
 from flask import request
-from flask.app import Flask
 from flask.views import View
 
 import errbot.core_plugins
+from errbot.core_plugins import DynamicFlask
 
 log = logging.getLogger(__name__)
+_route_lock = threading.RLock()
 
 
 def strip_path():
@@ -26,7 +28,7 @@ def try_decode_json(req):
 
 def reset_app():
     """Zap everything here, useful for unit tests"""
-    errbot.core_plugins.flask_app = Flask(__name__)
+    errbot.core_plugins.flask_app = DynamicFlask(__name__)
 
 
 def route(obj):
@@ -34,31 +36,32 @@ def route(obj):
     flask_app = errbot.core_plugins.flask_app
     classname = obj.__class__.__name__
     log.info("Checking %s for webhooks", classname)
-    for name, func in getmembers(obj, ismethod):
-        if getattr(func, "_err_webhook_uri_rule", False):
-            log.info("Webhook routing %s", func.__name__)
-            form_param = func._err_webhook_form_param
-            uri_rule = func._err_webhook_uri_rule
-            verbs = func._err_webhook_methods
-            raw = func._err_webhook_raw
+    with _route_lock:
+        for name, func in getmembers(obj, ismethod):
+            if getattr(func, "_err_webhook_uri_rule", False):
+                log.info("Webhook routing %s", func.__name__)
+                form_param = func._err_webhook_form_param
+                uri_rule = func._err_webhook_uri_rule
+                verbs = func._err_webhook_methods
+                raw = func._err_webhook_raw
 
-            callable_view = WebView.as_view(
-                func.__name__ + "_" + "_".join(verbs), func, form_param, raw
-            )
-
-            # Update existing rule if present; otherwise register a new rule
-            for rule in flask_app.url_map._rules:
-                if rule.rule == uri_rule:
-                    flask_app.view_functions[rule.endpoint] = callable_view
-                    break
-            else:
-                flask_app._got_first_request = False
-                flask_app.add_url_rule(
-                    uri_rule,
-                    view_func=callable_view,
-                    methods=verbs,
-                    strict_slashes=False,
+                callable_view = WebView.as_view(
+                    func.__name__ + "_" + "_".join(verbs), func, form_param, raw
                 )
+
+                # Update existing rule if present; otherwise register a new rule
+                for rule in flask_app.url_map._rules:
+                    if rule.rule == uri_rule:
+                        flask_app.view_functions[rule.endpoint] = callable_view
+                        break
+                else:
+                    with flask_app.url_map._remap_lock:
+                        flask_app.add_url_rule(
+                            uri_rule,
+                            view_func=callable_view,
+                            methods=verbs,
+                            strict_slashes=False,
+                        )
 
 
 class WebView(View):

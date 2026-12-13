@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+import threading
 from datetime import datetime
 from functools import lru_cache
 from time import sleep
@@ -42,6 +43,56 @@ except ImportError:
 
 # LRU to cache the JID queries.
 IDENTIFIERS_LRU = 1024
+
+
+def _run_loop_callback(func: Callable, args: tuple, kwargs: dict) -> None:
+    try:
+        func(*args, **kwargs)
+    except Exception:
+        log.exception("Error executing %r on XMPP event loop", func)
+
+
+def _is_on_loop_thread(
+    loop: asyncio.AbstractEventLoop, loop_thread_id: Optional[int]
+) -> bool:
+    if loop_thread_id is not None:
+        return threading.get_ident() == loop_thread_id
+    try:
+        return asyncio.get_running_loop() is loop
+    except RuntimeError:
+        return False
+
+
+def _call_on_loop(
+    loop: asyncio.AbstractEventLoop,
+    loop_thread_id: Optional[int],
+    func: Callable,
+    *args,
+    **kwargs,
+) -> None:
+    if loop.is_closed():
+        log.warning("Cannot schedule %r: XMPP event loop is closed.", func)
+        return
+    if loop.is_running() and not _is_on_loop_thread(loop, loop_thread_id):
+        loop.call_soon_threadsafe(_run_loop_callback, func, args, kwargs)
+    else:
+        func(*args, **kwargs)
+
+
+class ThreadSafeClientXMPP(ClientXMPP):
+    """ClientXMPP subclass that marshals off-thread sends onto its asyncio event loop."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._loop_thread_id: Optional[int] = None
+
+    def send(self, *args, **kwargs) -> None:
+        _call_on_loop(self.loop, self._loop_thread_id, super().send, *args, **kwargs)
+
+    def send_raw(self, *args, **kwargs) -> None:
+        _call_on_loop(
+            self.loop, self._loop_thread_id, super().send_raw, *args, **kwargs
+        )
 
 
 class XMPPIdentifier(Identifier):
@@ -139,7 +190,9 @@ class XMPPRoom(XMPPIdentifier, Room):
         :meth:`create` on it first.
         """
         room = str(self)
-        self.xep0045.join_muc(room, username, password=password)
+        self._bot.conn.call_on_loop(
+            self.xep0045.join_muc, room, username, password=password
+        )
         self._bot.conn.add_event_handler(
             f"muc::{room}::got_online", self._bot.user_joined_chat
         )
@@ -161,8 +214,9 @@ class XMPPRoom(XMPPIdentifier, Room):
             reason = ""
         room = str(self)
         try:
-            self.xep0045.leave_muc(
-                room=room, nick=self.xep0045.ourNicks[room], msg=reason
+            nick = self.xep0045.ourNicks[room]
+            self._bot.conn.call_on_loop(
+                self.xep0045.leave_muc, room=room, nick=nick, msg=reason
             )
 
             self._bot.conn.del_event_handler(
@@ -193,7 +247,7 @@ class XMPPRoom(XMPPIdentifier, Room):
 
         Calling this on a non-existing room is a no-op.
         """
-        self.xep0045.destroy(str(self))
+        self._bot.conn.call_on_loop(self.xep0045.destroy, str(self))
         log.info("Destroyed room %s.", self)
 
     @property
@@ -279,7 +333,7 @@ class XMPPRoom(XMPPIdentifier, Room):
         """
         room = str(self)
         for jid in args:
-            self.xep0045.invite(room, jid)
+            self._bot.conn.call_on_loop(self.xep0045.invite, room, jid)
             log.info("Invited %s to %s.", jid, room)
 
     def configure(self) -> None:
@@ -354,9 +408,12 @@ class XMPPConnection:
         self._bot = bot
         self.connected = False
         self.server = server
-        self.client = ClientXMPP(
+        self._loop_thread_id: Optional[int] = None
+        self.client = ThreadSafeClientXMPP(
             jid, password, plugin_config={"feature_mechanisms": feature}
         )
+        # Ensure the slixmpp event loop is initialized on the main thread.
+        _ = self.client.loop
         self.client.register_plugin("xep_0030")  # Service Discovery
         self.client.register_plugin("xep_0045")  # Multi-User Chat
         self.client.register_plugin("xep_0199")  # XMPP Ping
@@ -383,27 +440,42 @@ class XMPPConnection:
         self.client.send_presence()
         self.client.get_roster()
 
+    @property
+    def loop(self) -> asyncio.AbstractEventLoop:
+        return self.client.loop
+
+    def call_on_loop(self, func: Callable, *args, **kwargs) -> None:
+        _call_on_loop(self.loop, self._loop_thread_id, func, *args, **kwargs)
+
     def connect(self) -> XMPPConnection:
         if not self.connected:
             if self.server is not None:
-                self.client.connect(self.server)
+                self.call_on_loop(self.client.connect, self.server)
             else:
-                self.client.connect()
+                self.call_on_loop(self.client.connect)
             self.connected = True
         return self
 
     def disconnect(self) -> None:
-        self.client.disconnect(wait=True)
+        self.call_on_loop(self.client.disconnect, wait=True)
         self.connected = False
 
     def serve_forever(self) -> None:
-        asyncio.get_event_loop().run_forever()
+        self._loop_thread_id = threading.get_ident()
+        if hasattr(self.client, "_loop_thread_id"):
+            self.client._loop_thread_id = self._loop_thread_id
+        try:
+            self.loop.run_forever()
+        finally:
+            self._loop_thread_id = None
+            if hasattr(self.client, "_loop_thread_id"):
+                self.client._loop_thread_id = None
 
     def add_event_handler(self, name: str, cb: Callable) -> None:
-        self.client.add_event_handler(name, cb)
+        self.call_on_loop(self.client.add_event_handler, name, cb)
 
     def del_event_handler(self, name: str, cb: Callable) -> None:
-        self.client.del_event_handler(name, cb)
+        self.call_on_loop(self.client.del_event_handler, name, cb)
 
 
 XMPP_TO_ERR_STATUS = {
@@ -583,7 +655,8 @@ class XMPPBackend(ErrBot):
             xhtmlim.unescape(self.md_xhtml.convert(msg.body)) if self.xhtmlim else None
         )
 
-        self.conn.client.send_message(
+        self.conn.call_on_loop(
+            self.conn.client.send_message,
             mto=str(msg.to),
             mbody=self.md_text.convert(msg.body),
             mhtml=mhtml,
@@ -592,7 +665,9 @@ class XMPPBackend(ErrBot):
 
     def change_presence(self, status: str = ONLINE, message: str = "") -> None:
         log.debug("Change bot status to %s, message %s.", status, message)
-        self.conn.client.send_presence(pshow=status, pstatus=message)
+        self.conn.call_on_loop(
+            self.conn.client.send_presence, pshow=status, pstatus=message
+        )
 
     def serve_forever(self) -> None:
         self.conn.connect()

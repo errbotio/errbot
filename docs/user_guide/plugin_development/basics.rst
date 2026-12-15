@@ -164,29 +164,30 @@ Python Submodules
 -----------------
 
 In cases where the plugin code base is large and complex, it may be desirable to break the code
-into submodules to be imported by the plugin.  The following directory tree shows a commonly used
-layout for submodules:
+into submodules to be imported by the plugin.  The following directory tree shows a recommended
+layout using a plugin-specific package name:
 
 .. code-block:: bash
 
-    plugins
+    HelloWorld
     ├── LICENSE
     ├── helloworld.plug
     ├── helloworld.py
     ├── README.md
     ├── requirements.txt
-    ├── lib
-    │   ├── __init__.py
-    │   ├── moduleA.py
-    │   ├── moduleB.py
-    │   ├── moduleC.py
+    └── helloworld_lib
+        ├── __init__.py
+        ├── moduleA.py
+        ├── moduleB.py
+        └── moduleC.py
 
-The presence of `__init__.py` indicates `lib` is a Python regular package.  Assuming `moduleA` has
-the function `invert_string()`, the `helloworld` plugin can import it and use it with the following syntax:
+The presence of ``__init__.py`` indicates ``helloworld_lib`` is a Python regular package.
+Assuming ``moduleA`` has the function ``invert_string()``, the ``helloworld`` plugin can import
+it and use it with the following syntax:
 
 .. code-block:: python
 
-    from lib.moduleA import invert_string
+    from helloworld_lib.moduleA import invert_string
     from errbot import BotPlugin, botcmd
 
     class HelloWorld(BotPlugin):
@@ -196,6 +197,66 @@ the function `invert_string()`, the `helloworld` plugin can import it and use it
         def hello(self, msg, args):
             """Say hello to the world"""
             return invert_string("Hello, world!")
+
+.. warning::
+    **Avoid generic top-level submodule package names** (such as ``lib``, ``utils``,
+    ``test``, ``base``, ``plugins``, or ``common``).
+
+    When Errbot starts, it adds the active storage plugin directory, the active backend
+    directory, Errbot's ``core_plugins`` directory, and every discovered plugin directory
+    to Python's global ``sys.path`` (after Python's standard library and installed
+    ``site-packages``). Because plugin files are loaded under the ``errbot.plugins``
+    namespace rather than as a package rooted at the plugin directory, relative imports
+    (such as ``from .helloworld_lib import ...``) are not supported and submodule imports
+    are resolved globally via ``sys.path``.
+
+    A generic package name can therefore collide with:
+
+    * Python standard library modules or installed third-party packages
+    * Modules in the active backend or storage plugin (for example,
+      ``err-backend-slackv3`` contains ``lib.py``, and built-in backends/storage contain
+      ``base.py``, ``test.py``, and ``text.py``)
+    * Errbot core plugins (such as ``utils.py``, ``plugins.py``, ``help.py``,
+      ``health.py``, and ``backup.py``)
+    * Submodule packages in other installed Errbot plugins
+
+    Always prefix or namespace your submodule directory with your plugin's name (for
+    example, ``helloworld_lib`` instead of ``lib``).
+
+.. note::
+    **Troubleshooting naming collision errors**
+
+    If a module earlier on ``sys.path`` shares the same top-level name as your submodule
+    directory, importing from your package can fail even though the directory and
+    ``__init__.py`` exist.
+
+    * If an earlier directory contains a single-file module with the same name (for
+      example, ``lib.py`` in ``err-backend-slackv3`` or ``utils.py`` in
+      ``errbot/core_plugins``), Python raises::
+
+          ModuleNotFoundError: No module named 'lib.moduleA'; 'lib' is not a package
+
+    * If an earlier directory (such as another plugin or an installed package) contains a
+      package with the same name, Python raises::
+
+          ModuleNotFoundError: No module named 'lib.moduleA'
+
+      (or silently imports the wrong module if the submodule filename also matches).
+
+    To fix a collision, rename the submodule directory to a unique, plugin-specific name
+    and update your imports:
+
+    .. code-block:: python
+
+        # Before (collides with slackv3's lib.py or another plugin's lib/ directory)
+        from lib.moduleA import invert_string
+
+        # After (unique to the HelloWorld plugin)
+        from helloworld_lib.moduleA import invert_string
+
+    If the collision source is not obvious, inspect ``sys.path`` (or check the active
+    backend directory, ``errbot/core_plugins``, installed packages, and other plugin
+    directories) for an existing file or package with the same top-level name.
 
 Packaging
 ---------

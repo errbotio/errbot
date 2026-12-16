@@ -38,7 +38,7 @@ The following table lists all the values for `mode` for the official backends:
 Backend                                       Mode value
 ============================================  ==========
 :class:`~errbot.backends.irc`                 irc
-:class:`~errbot.backends.slack`               slack
+`SlackV3`_ (external)                         slackv3
 :class:`~errbot.backends.telegram_messenger`  telegram
 :class:`~errbot.backends.test`                test
 :class:`~errbot.backends.text`                text
@@ -56,7 +56,7 @@ that will take a long time to reply fully to.
     class PluginExample(BotPlugin):
         @botcmd
         def longcompute(self, mess, args):
-            if self._bot.mode == "slack":
+            if self._bot.mode == "slackv3":
                 self._bot.add_reaction(mess, "hourglass")
             else:
                 yield "Finding the answer..."
@@ -64,7 +64,7 @@ that will take a long time to reply fully to.
             time.sleep(10)
 
             yield "The answer is: 42"
-            if self._bot.mode == "slack":
+            if self._bot.mode == "slackv3":
                 self._bot.remove_reaction(mess, "hourglass")
 
 
@@ -83,7 +83,7 @@ The following table lists these attributes for the official backends, along with
 Backend                                       Library                    Attribute(s)
 ============================================  =========================  ================================================
 :class:`~errbot.backends.irc`                 `irc`_                     ``self._bot.conn`` ``self._bot.conn.connection``
-:class:`~errbot.backends.slack`               `slackclient`_             ``self._bot.sc``
+`SlackV3`_ (external)                         `slack-sdk`_               ``self._bot.slack_web``
 :class:`~errbot.backends.telegram_messenger`  `telegram-python-bot`_     ``self._bot.telegram``
 :class:`~errbot.backends.xmpp`                `slixmpp`_                 ``self._bot.conn``
 ============================================  =========================  ================================================
@@ -91,5 +91,6 @@ Backend                                       Library                    Attribu
 .. _hypchat: https://pypi.org/project/hypchat/
 .. _irc: https://pypi.org/project/irc/
 .. _`telegram-python-bot`: https://pypi.org/project/python-telegram-bot
-.. _slackclient: https://pypi.org/project/slackclient/
+.. _SlackV3: https://github.com/errbotio/err-backend-slackv3
+.. _slack-sdk: https://pypi.org/project/slack-sdk/
 .. _slixmpp: https://pypi.org/project/slixmpp

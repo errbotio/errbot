@@ -31,7 +31,7 @@ import logging
 # "Text"     - on the text console
 
 # Commercial backends:
-# "Slack"    - see https://slack.com/
+# "SlackV3"  - see https://slack.com/ (install with `pip install "errbot[slack]"`; see https://github.com/errbotio/err-backend-slackv3)
 # "Gitter"   - see https://gitter.im/ (follow instructions from https://github.com/errbotio/err-backend-gitter)
 
 # Open protocols:
@@ -160,10 +160,12 @@ BOT_IDENTITY = {
     # "username": "err@localhost",  # The JID of the user you have created for the bot
     # "password": "changeme",  # The corresponding password for this user
     # "server": ("host.domain.tld", 5222),  # server override
-    ## Slack mode (comment the others above if using this mode)
+    ## SlackV3 mode (comment the others above if using this mode)
     # "token": "xoxb-4426949411-aEM7...",
-    ## you can also include the proxy for the SlackClient connection
-    # "proxies": {"http": "some-http-proxy", "https": "some-https-proxy"}
+    # "app_token": "xapp-1-...",  # Required for Socket Mode (recommended)
+    # "signing_secret": "<hexadecimal value>",  # Required for Events API Request URLs (not needed for Socket Mode)
+    ## you can also include a proxy URL for the Slack WebClient connection
+    # "proxies": "http://some-http-proxy",
     ## Telegram mode (comment the others above if using this mode)
     # "token": "103419016:AAbcd1234...",
     ## IRC mode (Comment the others above if using this mode)

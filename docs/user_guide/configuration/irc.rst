@@ -92,3 +92,4 @@ you can set `IRC_RECONNECT_ON_KICK = 5`
 
 Similarly, to rejoin channels after being disconnected from the server
 you may set `IRC_RECONNECT_ON_DISCONNECT = 5`.
+This is also the default. Set it to `None` to stay disconnected.

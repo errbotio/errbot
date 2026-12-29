@@ -64,7 +64,7 @@ IRC_NICK_REGEX = r"[a-zA-Z\[\]\\`_\^\{\|\}][a-zA-Z0-9\[\]\\`_\^\{\|\}-]+"
 
 try:
     import irc.connection
-    from irc.bot import SingleServerIRCBot
+    from irc.bot import ExponentialBackoff, ReconnectStrategy, SingleServerIRCBot
     from irc.client import NickMask, ServerNotConnectedError
 except ImportError:
     log.fatal(
@@ -331,6 +331,23 @@ class IRCRoom(Room):
         return self.room == other.room
 
 
+class NoReconnect(ReconnectStrategy):
+    """Stay disconnected, for IRC_RECONNECT_ON_DISCONNECT set to None or 0."""
+
+    def run(self, bot) -> None:
+        log.info("RECONNECT_ON_DISCONNECT is disabled, won't try to reconnect")
+
+
+def reconnect_strategy(interval: Optional[int]) -> ReconnectStrategy:
+    """Wait at least `interval` seconds before each attempt to reconnect."""
+    if not interval or interval < 0:
+        return NoReconnect()
+    return ExponentialBackoff(
+        min_interval=interval,
+        max_interval=max(interval, ExponentialBackoff.max_interval),
+    )
+
+
 class IRCConnection(SingleServerIRCBot):
     def __init__(
         self,
@@ -377,6 +394,7 @@ class IRCConnection(SingleServerIRCBot):
             [(server, port, password)],
             nickname,
             username,
+            recon=reconnect_strategy(reconnect_on_disconnect),
         )
 
     def connect(self, *args, **kwargs) -> None:

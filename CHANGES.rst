@@ -15,6 +15,7 @@ v9.9.9 (unreleased)
 - fix: allow dynamic webhook registration after first request (#1778)
 - docs: warn about plugin submodule naming collisions (#1787)
 - docs: update SlackV3 documentation and add legacy migration guide (#1786)
+- fix: make ShelfStorage thread-safe with dbm.sqlite3 on Python 3.13+ (#1790)
 
 
 v6.2.1 (2026-06-06)

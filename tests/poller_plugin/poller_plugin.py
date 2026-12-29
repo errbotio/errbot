@@ -22,3 +22,12 @@ class PollerPlugin(BotPlugin):
         """Say hello to the world."""
         self.start_poller(0.1, self.delayed_hello_loop, args=(msg.frm,))
         return "Hello, world!"
+
+    @botcmd
+    def hello_restart(self, msg, args):
+        """Say hello to the world."""
+        for _ in range(2):
+            self.start_poller(0.1, self.delayed_hello, times=1, args=(msg.frm,))
+            self.stop_poller(self.delayed_hello, args=(msg.frm,))
+        self.start_poller(0.1, self.delayed_hello, times=1, args=(msg.frm,))
+        return "Hello, world!"

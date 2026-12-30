@@ -403,8 +403,7 @@ def recurse(write, chr_table, element, table=None, borders=True):
         write(chr_table.fx_underline)
         post_element.append(chr_table.fx_not_underline)
     elif element.tag == "p":
-        write(" ")
-        post_element.append("\n")
+        post_element.append("\n\n")
     elif element.tag == "br" and table:  # Treat <br/> differently in a table.
         write(NEXT_ROW)
     elif element.tag == "a":

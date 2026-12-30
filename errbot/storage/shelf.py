@@ -39,6 +39,7 @@ class ShelfStorage(StorageBase):
 class ShelfStoragePlugin(StoragePluginBase):
     def __init__(self, bot_config):
         super().__init__(bot_config)
+        self._storage_config = dict(self._storage_config)
         if "basedir" not in self._storage_config:
             self._storage_config["basedir"] = bot_config.BOT_DATA_DIR
 

@@ -74,3 +74,22 @@ def test_shelf_storage_compatible_with_stdlib_shelve(tmp_path):
     with shelve.DbfilenameShelf(db_path, protocol=2) as raw:
         assert raw["from_stdlib"] == [1, 2, 3]
         assert raw["from_errbot"] == {"ok": True}
+
+
+def test_shelf_storage_access_after_close_raises_value_error(tmp_path):
+    """Operations on a closed ShelfStorage raise ValueError (matching stdlib shelve)."""
+    storage = ShelfStorage(str(tmp_path / "closed.db"))
+    storage.set("k", "v")
+    storage.close()
+    storage.close()  # idempotent
+
+    with pytest.raises(ValueError, match="closed shelf"):
+        storage.get("k")
+    with pytest.raises(ValueError, match="closed shelf"):
+        storage.set("k", "v2")
+    with pytest.raises(ValueError, match="closed shelf"):
+        storage.remove("k")
+    with pytest.raises(ValueError, match="closed shelf"):
+        storage.keys()
+    with pytest.raises(ValueError, match="closed shelf"):
+        storage.len()

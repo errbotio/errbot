@@ -121,9 +121,7 @@ class ShelfStorage(StorageBase):
 
     def close(self) -> None:
         with self._lock:
-            if self.shelf is not None:
-                self.shelf.close()
-                self.shelf = None
+            self.shelf.close()
 
 
 class ShelfStoragePlugin(StoragePluginBase):

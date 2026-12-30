@@ -97,8 +97,16 @@ class PluginInfo:
             module_name, self.location.parent / (self.module + ".py")
         )
         modu1e = module_from_spec(spec)
-        spec.loader.exec_module(modu1e)
+        previous_module = sys.modules.get(module_name)
         sys.modules[module_name] = modu1e
+        try:
+            spec.loader.exec_module(modu1e)
+        except Exception:
+            if previous_module is None:
+                sys.modules.pop(module_name, None)
+            else:
+                sys.modules[module_name] = previous_module
+            raise
 
         # introspect the modules to find plugin classes
         def is_plugin(member):

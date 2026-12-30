@@ -1,8 +1,26 @@
 # vim: noai:ts=4:sw=4
 import re
+import threading
 
 from markdown import Markdown
 from markdown.extensions.extra import ExtraExtension
+
+
+class ThreadSafeMarkdown(Markdown):
+    """Thread-safe Markdown subclass that serializes and resets per conversion."""
+
+    def __init__(self, *args, **kwargs):
+        self._lock = threading.RLock()
+        super().__init__(*args, **kwargs)
+
+    def convert(self, source: str) -> str:
+        with self._lock:
+            self.reset()
+            return super().convert(source)
+
+    def reset(self):
+        with self._lock:
+            return super().reset()
 
 # Attribute regexp looks for extendend syntax: {: ... }
 ATTR_RE = re.compile(r"{:([^}]*)}")
@@ -44,7 +62,9 @@ def ansi():
     """
     from .ansiext import AnsiExtension
 
-    md = Markdown(output_format="ansi", extensions=[ExtraExtension(), AnsiExtension()])
+    md = ThreadSafeMarkdown(
+        output_format="ansi", extensions=[ExtraExtension(), AnsiExtension()]
+    )
     md.stripTopLevelTags = False
     return md
 
@@ -59,7 +79,9 @@ def text():
     """
     from .ansiext import AnsiExtension
 
-    md = Markdown(output_format="text", extensions=[ExtraExtension(), AnsiExtension()])
+    md = ThreadSafeMarkdown(
+        output_format="text", extensions=[ExtraExtension(), AnsiExtension()]
+    )
     md.stripTopLevelTags = False
     return md
 
@@ -76,7 +98,7 @@ def imtext():
     """
     from .ansiext import AnsiExtension
 
-    md = Markdown(
+    md = ThreadSafeMarkdown(
         output_format="imtext", extensions=[ExtraExtension(), AnsiExtension()]
     )
     md.stripTopLevelTags = False
@@ -107,7 +129,7 @@ def xhtml():
 
     html = md_converter.convert(md_txt)
     """
-    return Markdown(output_format="xhtml", extensions=[ExtraExtension()])
+    return ThreadSafeMarkdown(output_format="xhtml", extensions=[ExtraExtension()])
 
 
 def md_escape(txt):

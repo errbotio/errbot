@@ -1,5 +1,8 @@
 # vim: ts=4:sw=4
+import concurrent.futures
 import logging
+
+import pytest
 
 from errbot import rendering
 
@@ -28,3 +31,36 @@ def test_escaping():
     original = "#not a title\n*not italic*\n`not code`\ntoto{not annotation}"
     escaped = rendering.md_escape(original)
     assert original == mdc.convert(escaped)
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [rendering.text, rendering.imtext, rendering.ansi, rendering.xhtml],
+)
+def test_markdown_converters_are_thread_safe(factory):
+    mdc = factory()
+    pad = "L" * 1024
+
+    def worker(idx: int) -> None:
+        tag = f"T{idx:05d}"
+        out = mdc.convert(f"msg **{tag}** {pad} [ref][1]\n\n[1]: https://example.com/{idx}")
+        assert tag in out
+        assert f"https://example.com/{idx}" in out
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+        futures = [pool.submit(worker, i) for i in range(400)]
+        for fut in futures:
+            fut.result()
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [rendering.text, rendering.imtext, rendering.ansi, rendering.xhtml],
+)
+def test_markdown_converters_reset_state_between_calls(factory):
+    mdc = factory()
+    first = mdc.convert("[docs][1]\n\n[1]: https://example.com/secret")
+    assert "https://example.com/secret" in first
+
+    second = mdc.convert("plain [docs][1] followup")
+    assert "https://example.com/secret" not in second

@@ -16,6 +16,7 @@ v9.9.9 (unreleased)
 - docs: warn about plugin submodule naming collisions (#1787)
 - docs: update SlackV3 documentation and add legacy migration guide (#1786)
 - fix: marshal XMPP slixmpp calls onto the asyncio event loop thread (#1598, #1757, #1785)
+- fix: make Markdown rendering converters thread-safe and reset state per call (#1792)
 
 
 v6.2.1 (2026-06-06)

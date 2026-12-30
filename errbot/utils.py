@@ -89,7 +89,10 @@ def version2tuple(version: str) -> Tuple:
         elif sub == "beta":
             sub_int = 0
         elif sub.startswith("rc"):
-            sub_int = int(sub[2:])
+            rc_num = sub[2:]
+            if not rc_num.isascii() or not rc_num.isdigit() or int(rc_num) < 1:
+                raise ValueError(INVALID_VERSION_EXCEPTION % version)
+            sub_int = int(rc_num)
         else:
             raise ValueError(INVALID_VERSION_EXCEPTION % version)
 

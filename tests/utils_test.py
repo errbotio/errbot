@@ -45,6 +45,9 @@ def test_version_check(v1, v2):
         "1.2.-beta",
         "1.2.3-toto",
         "1.2.3-rc",
+        "1.2.3-rc0",
+        "1.2.3-rc+1",
+        "1.2.3-rc1_2",
     ],
 )
 def test_version_check_negative(version):

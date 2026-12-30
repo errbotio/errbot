@@ -45,7 +45,8 @@ def add_plugin_templates_path(plugin_info: PluginInfo) -> None:
         log.debug(
             "Templates directory found for %s plugin [%s]", plugin_info.name, tmpl_path
         )
-        template_path.append(str(tmpl_path))  # for webhooks
+        if str(tmpl_path) not in template_path:
+            template_path.append(str(tmpl_path))  # for webhooks
         plugin_templates[plugin_info.name] = FileSystemLoader(str(tmpl_path))
 
         # Ditch and recreate a new templating environment

@@ -216,7 +216,7 @@ class BotRepoManager(StoreMixin):
             if repo_name == LAST_UPDATE:
                 continue
             for plugin_name, plugin in plugins.items():
-                if query_work_set.intersection(tokenizeJsonEntry(plugin)):
+                if query_work_set and query_work_set.issubset(tokenizeJsonEntry(plugin)):
                     yield makeEntry(repo_name, plugin_name, plugin)
 
     def get_installed_plugin_repos(self) -> Dict[str, str]:

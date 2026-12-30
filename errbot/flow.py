@@ -478,6 +478,8 @@ class FlowExecutor:
                     msg = Message(frm=flow.requestor, flow=flow)
                     result = self._bot.commands[autostep.command](msg, None)
                     log.debug("Step result %s: %s", flow.requestor, result)
+                    if result:
+                        self._bot.send(flow.requestor, result)
 
                 except Exception as e:
                     log.exception("%s errored at %s", flow, autostep)

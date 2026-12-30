@@ -106,3 +106,21 @@ def test_split_string_after_returns_two_chunks_when_chunksize_equals_half_length
     splitter = split_string_after(str_, int(len(str_) / 2))
     split = [chunk for chunk in splitter]
     assert ["foobar2000", "foobar2000"] == split
+
+
+def test_git_tag_list_returns_tags(monkeypatch):
+    import errbot.utils as utils
+
+    monkeypatch.setattr(
+        utils.porcelain, "tag_list", lambda path: [b"v1.0.0", b"v2.0.0"]
+    )
+    assert utils.git_tag_list("/some/repo") == [b"v1.0.0", b"v2.0.0"]
+
+
+@pytest.mark.parametrize("tags,expected", [([], None), ([b"v1.0.0"], b"v1.0.0")])
+def test_help_is_git_directory_handles_tag_lists(monkeypatch, tags, expected):
+    import errbot.core_plugins.help as help_module
+    from errbot.core_plugins.help import Help
+
+    monkeypatch.setattr(help_module, "git_tag_list", lambda path: tags)
+    assert Help.is_git_directory(object.__new__(Help), "/some/repo") == expected

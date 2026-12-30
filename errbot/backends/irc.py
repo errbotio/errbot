@@ -427,7 +427,7 @@ class IRCConnection(SingleServerIRCBot):
 
         possible_mentions = re.findall(IRC_NICK_REGEX, e.arguments[0])
         room_users = self.channels[room_name].users()
-        mentions = filter(lambda x: x in room_users, possible_mentions)
+        mentions = list(filter(lambda x: x in room_users, possible_mentions))
         if mentions:
             mentions = [self.bot.build_identifier(mention) for mention in mentions]
             self.bot.callback_mention(msg, mentions)

@@ -41,13 +41,7 @@ class StoreMixin(MutableMapping):
         log.debug("Closed storage '%s'", self.namespace)
 
     def is_open_storage(self):
-        has_store_key = hasattr(self, "_store")
-        if has_store_key and self._store:
-            return True
-        elif not has_store_key or self._store is None:
-            return False
-        else:
-            return False
+        return getattr(self, "_store", None) is not None
 
     # those are the minimal things to behave like a dictionary with the UserDict.DictMixin
     def __getitem__(self, key):

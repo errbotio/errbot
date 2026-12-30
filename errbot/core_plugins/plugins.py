@@ -302,6 +302,7 @@ class Plugins(BotPlugin):
     def plugin_blacklist(self, _, args):
         """Blacklist a plugin so that it will not be loaded automatically during bot startup.
         If the plugin is currently activated, it will deactiveate it first."""
+        args = args.strip()
         if args not in self._bot.plugin_manager.get_all_plugin_names():
             return (
                 f"{args} isn't a valid plugin name. The current plugins are:\n"
@@ -318,6 +319,7 @@ class Plugins(BotPlugin):
     @botcmd(admin_only=True)
     def plugin_unblacklist(self, _, args):
         """Remove a plugin from the blacklist"""
+        args = args.strip()
         if args not in self._bot.plugin_manager.get_all_plugin_names():
             return (
                 f"{args} isn't a valid plugin name. The current plugins are:\n"
@@ -335,6 +337,7 @@ class Plugins(BotPlugin):
     @botcmd(admin_only=True, template="plugin_info")
     def plugin_info(self, _, args):
         """Gives you a more technical information about a specific plugin."""
+        args = args.strip()
         pm = self._bot.plugin_manager
         if args not in pm.get_all_plugin_names():
             return (

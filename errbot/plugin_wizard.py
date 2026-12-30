@@ -28,9 +28,9 @@ def new_plugin_wizard(directory: Optional[str] = None) -> None:
         "What should the name of your new plugin be?",
         validation_regex=r"^[a-zA-Z][a-zA-Z0-9 _-]*$",
     ).strip()
-    module_name = name.lower().replace(" ", "_")
+    module_name = name.lower().replace(" ", "_").replace("-", "_")
     directory_name = name.lower().replace(" ", "-")
-    class_name = "".join([s.capitalize() for s in name.lower().split(" ")])
+    class_name = "".join(s.capitalize() for s in re.split(r"[ _-]+", name.lower()))
 
     description = ask(
         "What may I use as a short (one-line) description of your plugin?"

@@ -19,3 +19,8 @@ class Test(BotPlugin):
     @arg_botcmd("my_var", type=str, template="test")
     def test_template4(self, msg, my_var=None):
         return {"variable": my_var}
+
+    @arg_botcmd("my_var", type=str, template="test")
+    @arg_botcmd("other_var", type=str)
+    def test_template5(self, msg, my_var=None, other_var=None):
+        return {"variable": f"{my_var}-{other_var}"}

@@ -1,5 +1,9 @@
 from os import path
 
+import pytest
+
+from errbot import arg_botcmd
+
 # This is to test end2end i18n behavior.
 
 extra_plugin_dir = path.join(path.dirname(path.realpath(__file__)), "template_plugin")
@@ -42,3 +46,16 @@ def test_template_collision(testbot):
     testbot.push_message("!test_manual")
     response = testbot.pop_message()
     assert "Template from PluginA" in response
+
+
+def test_stacked_arg_botcmd_template_on_top(testbot):
+    assert "val-ok" in testbot.exec_command("!test template5 ok val")
+
+
+def test_stacked_arg_botcmd_multiple_templates_raises():
+    with pytest.raises(ValueError, match="Only one template may be specified"):
+
+        @arg_botcmd("hostname", type=str, template="search2")
+        @arg_botcmd("hostname2", type=str, template="search")
+        def ddog_search(self, message, hostname=None, hostname2=None):
+            return {"name": hostname, "hostname2": hostname2}

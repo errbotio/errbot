@@ -22,7 +22,7 @@ class Help(BotPlugin):
             # we might want to handle other exceptions another way. For now leaving this general
             tags = None
 
-        return tags.pop(-1) if tags is not None else None
+        return tags[-1] if tags else None
 
     def may_access_command(self, m, cmd):
         m, _, _ = self._bot._process_command_filters(

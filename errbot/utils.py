@@ -251,4 +251,4 @@ def git_tag_list(repo_path: str) -> List[str]:
     """
     Lists git tags on a cloned repo
     """
-    porcelain.tag_list(repo_path)
+    return porcelain.tag_list(repo_path)

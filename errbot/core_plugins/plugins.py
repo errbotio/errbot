@@ -50,7 +50,8 @@ class Plugins(BotPlugin):
     @botcmd(admin_only=True)
     def repos_uninstall(self, _, repo_name):
         """uninstall a plugin repository by name."""
-        if not repo_name.strip():
+        repo_name = repo_name.strip()
+        if not repo_name:
             yield "You should have a repo name as argument"
             return
 

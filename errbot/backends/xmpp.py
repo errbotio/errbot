@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import sys
 import threading
 from datetime import datetime
 from functools import lru_cache
-from time import sleep
 from typing import Callable, List, Optional, Tuple, Union
 
 from errbot.backends.base import (
@@ -31,6 +31,11 @@ try:
     from slixmpp import JID, ClientXMPP
     from slixmpp.exceptions import IqError
 
+    try:
+        from slixmpp.exceptions import IqTimeout
+    except ImportError:  # pragma: no cover - older slixmpp or minimal test stubs
+        IqTimeout = TimeoutError
+
 except ImportError:
     log.exception("Could not start the XMPP backend")
     log.fatal(
@@ -45,9 +50,50 @@ except ImportError:
 IDENTIFIERS_LRU = 1024
 
 
-def _run_loop_callback(func: Callable, args: tuple, kwargs: dict) -> None:
+def _log_future_exception(fut, description: str) -> None:
     try:
-        func(*args, **kwargs)
+        exc = fut.exception()
+    except asyncio.CancelledError:
+        return
+    if exc is not None:
+        log.error("Error in %s: %s", description, exc, exc_info=exc)
+
+
+def _schedule_coroutine(
+    loop: asyncio.AbstractEventLoop | None,
+    coro,
+    description: str,
+):
+    if loop is None or loop.is_closed():
+        coro.close()
+        log.warning("Cannot schedule %s: XMPP event loop is closed.", description)
+        return None
+    if not loop.is_running():
+        coro.close()
+        log.debug("Skipping %s: XMPP event loop is not running.", description)
+        return None
+    try:
+        running_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        running_loop = None
+
+    if running_loop is loop:
+        task = loop.create_task(coro)
+        task.add_done_callback(lambda t: _log_future_exception(t, description))
+        return task
+
+    fut = asyncio.run_coroutine_threadsafe(coro, loop)
+    fut.add_done_callback(lambda f: _log_future_exception(f, description))
+    return fut
+
+
+def _run_loop_callback(
+    loop: asyncio.AbstractEventLoop, func: Callable, args: tuple, kwargs: dict
+) -> None:
+    try:
+        result = func(*args, **kwargs)
+        if inspect.iscoroutine(result):
+            _schedule_coroutine(loop, result, repr(func))
     except Exception:
         log.exception("Error executing %r on XMPP event loop", func)
 
@@ -74,9 +120,11 @@ def _call_on_loop(
         log.warning("Cannot schedule %r: XMPP event loop is closed.", func)
         return
     if loop.is_running() and not _is_on_loop_thread(loop, loop_thread_id):
-        loop.call_soon_threadsafe(_run_loop_callback, func, args, kwargs)
+        loop.call_soon_threadsafe(_run_loop_callback, loop, func, args, kwargs)
     else:
-        func(*args, **kwargs)
+        result = func(*args, **kwargs)
+        if inspect.iscoroutine(result):
+            _schedule_coroutine(loop, result, repr(func))
 
 
 class ThreadSafeClientXMPP(ClientXMPP):
@@ -177,6 +225,7 @@ class XMPPRoom(XMPPIdentifier, Room):
     def __init__(self, room_jid, bot: ErrBot):
         self._bot = bot
         self.xep0045 = self._bot.conn.client.plugin["xep_0045"]
+        self._configure_future = None
         node, domain, resource = split_identifier(room_jid)
         super().__init__(node, domain, resource)
 
@@ -203,6 +252,19 @@ class XMPPRoom(XMPPIdentifier, Room):
         self._bot.callback_room_joined(self, self._bot.bot_identifier)
         log.info("Joined room %s.", room)
 
+    def _our_nick(self, room: str) -> str:
+        nicks = getattr(self.xep0045, "our_nicks", None)
+        if nicks is None:
+            nicks = self.xep0045.ourNicks
+        if hasattr(self.xep0045, "multi_from"):
+            room_nicks = nicks.get(None) or {}
+            if room not in room_nicks:
+                raise KeyError(room)
+            return room_nicks[room]
+        if room not in nicks:
+            raise KeyError(room)
+        return nicks[room]
+
     def leave(self, reason: Optional[str] = None) -> None:
         """
         Leave the room.
@@ -213,8 +275,11 @@ class XMPPRoom(XMPPIdentifier, Room):
         if reason is None:
             reason = ""
         room = str(self)
+        if self._configure_future is not None:
+            self._configure_future.cancel()
+            self._configure_future = None
         try:
-            nick = self.xep0045.ourNicks[room]
+            nick = self._our_nick(room)
             self._bot.conn.call_on_loop(
                 self.xep0045.leave_muc, room=room, nick=nick, msg=reason
             )
@@ -314,15 +379,16 @@ class XMPPRoom(XMPPIdentifier, Room):
         :raises:
             :class:`~MUCNotJoinedError` if the room has not yet been joined.
         """
-        occupants = []
+        room = str(self)
+        if self._configure_future is not None:
+            self._configure_future.cancel()
+            self._configure_future = None
         try:
-            for occupant in self.xep0045.rooms[str(self)].values():
-                room_node, room_domain, _ = split_identifier(occupant["room"])
-                nick = occupant["nick"]
-                occupants.append(XMPPRoomOccupant(room_node, room_domain, nick, self))
-        except KeyError:
+            nicks = self.xep0045.get_roster(room)
+        except (KeyError, ValueError):
             raise RoomNotJoinedError("Must be in a room in order to see occupants.")
-        return occupants
+        room_node, room_domain, _ = split_identifier(room)
+        return [XMPPRoomOccupant(room_node, room_domain, nick, self) for nick in nicks]
 
     def invite(self, *args) -> None:
         """
@@ -336,6 +402,36 @@ class XMPPRoom(XMPPIdentifier, Room):
             self._bot.conn.call_on_loop(self.xep0045.invite, room, jid)
             log.info("Invited %s to %s.", jid, room)
 
+    async def _configure_async(self, room: str, timeout: float = 10.0) -> None:
+        loop = asyncio.get_running_loop()
+        affiliation = None
+        deadline = loop.time() + timeout
+        while affiliation is None and loop.time() < deadline:
+            await asyncio.sleep(0.5)
+            try:
+                nick = self._our_nick(room)
+            except KeyError:
+                continue
+            affiliation = self.xep0045.get_jid_property(
+                room=room, nick=nick, jid_property="affiliation"
+            )
+
+        if affiliation == "owner":
+            log.debug("Configuring room %s: we have owner affiliation.", room)
+            form = await self.xep0045.get_room_config(room)
+            if hasattr(self.xep0045, "set_room_config"):
+                await self.xep0045.set_room_config(room, form)
+            else:
+                res = self.xep0045.configure_room(room, form)
+                if inspect.isawaitable(res):
+                    await res
+        else:
+            log.debug(
+                "Not configuring room %s: we don't have owner affiliation (affiliation=%s)",
+                room,
+                affiliation,
+            )
+
     def configure(self) -> None:
         """
         Configure the room.
@@ -345,23 +441,10 @@ class XMPPRoom(XMPPIdentifier, Room):
         a custom room configuration instead.
         """
         room = str(self)
-        affiliation = None
-        while affiliation is None:
-            sleep(0.5)
-            affiliation = self.xep0045.get_jid_property(
-                room=room, nick=self.xep0045.our_nicks[room], jid_property="affiliation"
-            )
-
-        if affiliation == "owner":
-            log.debug("Configuring room %s: we have owner affiliation.", room)
-            form = yield from self.xep0045.get_room_config(room)
-            self.xep0045.configure_room(room, form)
-        else:
-            log.debug(
-                "Not configuring room %s: we don't have owner affiliation (affiliation=%s)",
-                room,
-                affiliation,
-            )
+        loop = getattr(self._bot.conn.client, "loop", None)
+        self._configure_future = _schedule_coroutine(
+            loop, self._configure_async(room), f"XEP-0045 configure({room})"
+        )
 
 
 class XMPPRoomOccupant(XMPPPerson, RoomOccupant):
@@ -450,7 +533,10 @@ class XMPPConnection:
     def connect(self) -> XMPPConnection:
         if not self.connected:
             if self.server is not None:
-                self.call_on_loop(self.client.connect, self.server)
+                if isinstance(self.server, (tuple, list)):
+                    self.call_on_loop(self.client.connect, *self.server)
+                else:
+                    self.call_on_loop(self.client.connect, self.server)
             else:
                 self.call_on_loop(self.client.connect)
             self.connected = True
@@ -680,6 +766,31 @@ class XMPPBackend(ErrBot):
             log.debug("Trigger shutdown")
             self.shutdown()
 
+    def _get_disco_info(self, xep0030, txtrep: str):
+        if inspect.iscoroutinefunction(xep0030.get_info):
+            loop = getattr(self.conn.client, "loop", None)
+            if loop is None or loop.is_closed() or not loop.is_running():
+                return None
+            try:
+                running_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                running_loop = None
+            if running_loop is loop:
+                log.debug(
+                    "Skipping synchronous xep_0030.get_info for %s on event loop thread.",
+                    txtrep,
+                )
+                return None
+            fut = asyncio.run_coroutine_threadsafe(
+                xep0030.get_info(jid=txtrep, timeout=5), loop
+            )
+            return fut.result(timeout=5)
+        result = xep0030.get_info(jid=txtrep)
+        if inspect.iscoroutine(result):
+            result.close()
+            return None
+        return result
+
     @lru_cache(IDENTIFIERS_LRU)
     def build_identifier(
         self, txtrep: str
@@ -687,8 +798,8 @@ class XMPPBackend(ErrBot):
         log.debug("build identifier for %s", txtrep)
         try:
             xep0030 = self.conn.client.plugin["xep_0030"]
-            info = xep0030.get_info(jid=txtrep)
-            disco_info = info["disco_info"]
+            info = self._get_disco_info(xep0030, txtrep)
+            disco_info = info["disco_info"] if info else None
             if disco_info:
                 for category, typ, _, name in disco_info["identities"]:
                     if category == "conference":
@@ -696,13 +807,22 @@ class XMPPBackend(ErrBot):
                         return self.query_room(txtrep)
                     if (
                         category == "client"
-                        and "http://jabber.org/protocol/muc"
-                        in info["disco_info"]["features"]
+                        and "http://jabber.org/protocol/muc" in disco_info["features"]
                     ):
                         log.debug("This is room occupant ! %s", txtrep)
                         return self._build_room_occupant(txtrep)
-        except IqError as iq:
+        except (IqError, IqTimeout, TimeoutError) as iq:
             log.debug("xep_0030 is probably not implemented on this server. %s.", iq)
+
+        xep0045 = self.conn.client.plugin["xep_0045"]
+        joined_rooms = xep0045.get_joined_rooms()
+        if txtrep in joined_rooms:
+            log.debug("This is a joined room ! %s", txtrep)
+            return self.query_room(txtrep)
+        if "/" in txtrep and txtrep.split("/", 1)[0] in joined_rooms:
+            log.debug("This is a joined room occupant ! %s", txtrep)
+            return self._build_room_occupant(txtrep)
+
         log.debug("This is a person ! %s", txtrep)
         return self._build_person(txtrep)
 

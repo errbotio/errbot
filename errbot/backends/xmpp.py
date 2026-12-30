@@ -380,15 +380,15 @@ class XMPPRoom(XMPPIdentifier, Room):
             :class:`~MUCNotJoinedError` if the room has not yet been joined.
         """
         room = str(self)
-        if self._configure_future is not None:
-            self._configure_future.cancel()
-            self._configure_future = None
         try:
             nicks = self.xep0045.get_roster(room)
         except (KeyError, ValueError):
             raise RoomNotJoinedError("Must be in a room in order to see occupants.")
         room_node, room_domain, _ = split_identifier(room)
-        return [XMPPRoomOccupant(room_node, room_domain, nick, self) for nick in nicks]
+        occupants = [
+            XMPPRoomOccupant(room_node, room_domain, nick, self) for nick in nicks
+        ]
+        return occupants
 
     def invite(self, *args) -> None:
         """

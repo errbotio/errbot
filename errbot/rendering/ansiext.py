@@ -392,7 +392,7 @@ def recurse(write, chr_table, element, table=None, borders=True):
             write(color_attr)
             post_element.append(chr_table.bg_default)
     if element.tag == "img":
-        text = dict(items)["src"]
+        text = element.get("src", "")
     elif element.tag == "strong":
         write(chr_table.fx_bold)
         post_element.append(chr_table.fx_normal)
@@ -408,7 +408,9 @@ def recurse(write, chr_table, element, table=None, borders=True):
     elif element.tag == "br" and table:  # Treat <br/> differently in a table.
         write(NEXT_ROW)
     elif element.tag == "a":
-        post_element.append(" (" + element.get("href") + ")")
+        href = element.get("href")
+        if href:
+            post_element.append(" (" + href + ")")
     elif element.tag == "li":
         write("• ")
         post_element.append("\n")

@@ -455,7 +455,7 @@ class TelegramBackend(ErrBot):
             if isinstance(fsource, dict):
                 return fsource.pop("content"), fsource
             else:
-                return fsource, None
+                return fsource, {}
 
         def _is_valid_url(url) -> bool:
             try:
@@ -474,7 +474,7 @@ class TelegramBackend(ErrBot):
                 chat_id=identifier.id, content=content, msg_type=stream_type, **meta
             )
             log.debug(
-                "Requesting upload of %s to %s (size hint: %d, stream type: %s).",
+                "Requesting upload of %s to %s (size hint: %s, stream type: %s).",
                 name,
                 identifier.username,
                 size,
@@ -485,7 +485,7 @@ class TelegramBackend(ErrBot):
         else:
             stream = Stream(identifier, content, name, size, stream_type)
             log.debug(
-                "Requesting upload of %s to %s (size hint: %d, stream type: %s)",
+                "Requesting upload of %s to %s (size hint: %s, stream type: %s)",
                 name,
                 identifier,
                 size,

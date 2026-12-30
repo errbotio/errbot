@@ -72,8 +72,13 @@ class Tee:
             # stop the stream if the callback_stream returns
             read, write = pipes[index]
             pipes[index] = (None, None)  # signal the main thread to stop streaming
-            read.close()
-            write.close()
+            if read:
+                read.close()
+            if write:
+                try:
+                    write.close()
+                except (BrokenPipeError, ValueError):
+                    pass
 
         threads = [Thread(target=streamer, args=(i,)) for i in range(nb_clients)]
 
@@ -87,13 +92,19 @@ class Tee:
             log.debug("dispatch %d bytes", len(chunk))
             if not chunk:
                 break
-            for _, w in pipes:
+            for i, (_, w) in enumerate(pipes):
                 if w:
-                    w.write(chunk)
+                    try:
+                        w.write(chunk)
+                    except (BrokenPipeError, ValueError):
+                        pipes[i] = (None, None)
         log.debug("EOF detected")
         for r, w in pipes:
             if w:
-                w.close()  # close should flush too
+                try:
+                    w.close()  # close should flush too
+                except (BrokenPipeError, ValueError):
+                    pass
         # we want to be sure that if we join on the main thread,
         # everything is either fully transfered or errored
         for thread in threads:

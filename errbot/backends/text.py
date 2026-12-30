@@ -473,7 +473,7 @@ class TextBackend(ErrBot):
         """
         stream = Stream(user, fsource, name, size, stream_type)
         log.debug(
-            "Requesting upload of %s to %s (size hint: %d, stream type: %s).",
+            "Requesting upload of %s to %s (size hint: %s, stream type: %s).",
             stream.name,
             stream.identifier,
             size,

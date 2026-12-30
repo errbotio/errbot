@@ -203,6 +203,7 @@ def main() -> None:
 
             if not base_dir.exists():
                 print(f"Target directory {base_dir} must exist. Please create it.")
+                sys.exit(1)
 
             data_dir = base_dir / "data"
             extra_plugin_dir = base_dir / "plugins"

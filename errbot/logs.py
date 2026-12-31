@@ -32,8 +32,8 @@ root_logger.setLevel(logging.INFO)
 
 pydev = ispydevd()
 stream = sys.stdout if pydev else sys.stderr
-isatty = (
-    pydev or stream.isatty()
+isatty = pydev or (
+    stream is not None and hasattr(stream, "isatty") and stream.isatty()
 )  # force isatty if we are under pydev because it supports coloring anyway.
 console_hdlr = logging.StreamHandler(stream)
 

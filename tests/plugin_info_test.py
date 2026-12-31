@@ -75,3 +75,69 @@ def test_errbot_version():
     info = PluginInfo.load_file(f, None)
     assert info.errbot_minversion == (1, 2, 3, sys.maxsize)
     assert info.errbot_maxversion == (4, 5, 6, 0)
+
+
+def test_load_plugin_classes_with_future_annotations_and_dataclass(tmp_path):
+    plug_file = tmp_path / "dc_plugin.plug"
+    plug_file.write_text(
+        """
+[Core]
+Name = DataclassPlugin
+Module = dc_plugin
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "dc_plugin.py").write_text(
+        """
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+class Base:
+    pass
+
+
+@dataclass
+class Item:
+    name: str
+
+
+class SamplePlugin(Base):
+    pass
+""",
+        encoding="utf-8",
+    )
+    info = PluginInfo.load(plug_file)
+    base_pkg = "errbot_test_dc_pkg"
+    module_name = f"{base_pkg}.{info.module}"
+    try:
+        classes = info.load_plugin_classes(base_pkg, object)
+        names = [name for name, _ in classes]
+        assert "Item" in names
+        assert "SamplePlugin" in names
+        assert module_name in sys.modules
+    finally:
+        sys.modules.pop(module_name, None)
+
+
+def test_load_plugin_classes_cleans_sys_modules_on_error(tmp_path):
+    plug_file = tmp_path / "bad_plugin.plug"
+    plug_file.write_text(
+        """
+[Core]
+Name = BadPlugin
+Module = bad_plugin
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "bad_plugin.py").write_text(
+        "raise RuntimeError('boom')\n",
+        encoding="utf-8",
+    )
+    info = PluginInfo.load(plug_file)
+    base_pkg = "errbot_test_bad_pkg"
+    module_name = f"{base_pkg}.{info.module}"
+    with pytest.raises(RuntimeError, match="boom"):
+        info.load_plugin_classes(base_pkg, object)
+    assert module_name not in sys.modules

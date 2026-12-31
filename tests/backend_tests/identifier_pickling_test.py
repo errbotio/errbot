@@ -288,3 +288,139 @@ def test_xmpp_unpickle_without_bot_instance(xmpp_backend):
     assert str(pickle.loads(person_data)) == "alice@example.com/laptop"
     with pytest.raises(RuntimeError, match="XMPPBackend must be initialized"):
         pickle.loads(room_data)
+
+
+@pytest.fixture
+def text_backend(monkeypatch, tmp_path):
+    monkeypatch.delitem(sys.modules, "errbot.backends.text", raising=False)
+    saved_dispatch = dict(copyreg.dispatch_table)
+    module = importlib.import_module("errbot.backends.text")
+    config = SimpleNamespace(
+        BOT_DATA_DIR=str(tmp_path),
+        BOT_LOG_FILE=str(tmp_path / "errbot.log"),
+        BOT_EXTRA_PLUGIN_DIR=[],
+        BOT_LOG_LEVEL=logging.DEBUG,
+        BOT_PREFIX="!",
+        BOT_ASYNC=False,
+        BOT_IDENTITY={"username": "@errbot"},
+        BOT_ADMINS=("@admin",),
+    )
+    bot_config_defaults(config)
+    backend = module.TextBackend(config)
+    storage_plugin = ShelfStoragePlugin(config)
+    backend.attach_storage_plugin(storage_plugin)
+    backend.open_storage(storage_plugin, "core")
+    try:
+        yield module, backend
+    finally:
+        backend.close_storage()
+        copyreg.dispatch_table.clear()
+        copyreg.dispatch_table.update(saved_dispatch)
+        sys.modules.pop("errbot.backends.text", None)
+
+
+@pytest.fixture
+def telegram_backend(monkeypatch, tmp_path):
+    fake_telegram = types.ModuleType("telegram")
+    fake_telegram.Bot = object
+    fake_telegram.Message = object
+
+    class FakeTelegramError(Exception):
+        pass
+
+    fake_telegram.TelegramError = FakeTelegramError
+
+    monkeypatch.setitem(sys.modules, "telegram", fake_telegram)
+    monkeypatch.delitem(sys.modules, "errbot.backends.telegram_messenger", raising=False)
+
+    module = importlib.import_module("errbot.backends.telegram_messenger")
+    config = SimpleNamespace(
+        BOT_DATA_DIR=str(tmp_path),
+        BOT_LOG_FILE=str(tmp_path / "errbot.log"),
+        BOT_EXTRA_PLUGIN_DIR=[],
+        BOT_LOG_LEVEL=logging.DEBUG,
+        BOT_PREFIX="!",
+        BOT_ASYNC=False,
+        BOT_IDENTITY={"token": "123456:fake-token"},
+        BOT_ADMINS=("1001",),
+    )
+    bot_config_defaults(config)
+    backend = module.TelegramBackend(config)
+    storage_plugin = ShelfStoragePlugin(config)
+    backend.attach_storage_plugin(storage_plugin)
+    backend.open_storage(storage_plugin, "core")
+    try:
+        yield module, backend
+    finally:
+        backend.close_storage()
+        sys.modules.pop("errbot.backends.telegram_messenger", None)
+
+
+def test_text_identifiers_pickle_and_persist_in_shelf(text_backend, tmp_path):
+    text_mod, backend = text_backend
+
+    person = text_mod.TextPerson("alice")
+    room = backend.query_room("#general")
+    occupant = text_mod.TextOccupant(person, room)
+
+    unpickled_person = pickle.loads(pickle.dumps(person))
+    assert type(unpickled_person) is text_mod.TextPerson
+    assert unpickled_person == person
+    assert str(unpickled_person) == "@alice"
+
+    unpickled_room = pickle.loads(pickle.dumps(room))
+    assert type(unpickled_room) is text_mod.TextRoom
+    assert unpickled_room == room
+    assert unpickled_room._bot is backend
+
+    unpickled_occupant = pickle.loads(pickle.dumps(occupant))
+    assert type(unpickled_occupant) is text_mod.TextOccupant
+    assert unpickled_occupant == occupant
+    assert unpickled_occupant.room == room
+    assert unpickled_occupant.room._bot is backend
+
+    shelf = ShelfStorage(str(tmp_path / "plugin.db"))
+    try:
+        shelf.set("voters", [person, room, occupant])
+        loaded = shelf.get("voters")
+        assert loaded == [person, room, occupant]
+        assert loaded[2].room == room
+    finally:
+        shelf.close()
+
+
+def test_telegram_identifiers_pickle_and_persist_in_shelf(telegram_backend, tmp_path):
+    tg_mod, _ = telegram_backend
+
+    person = tg_mod.TelegramPerson(
+        id=42, first_name="Alice", last_name="Smith", username="alice"
+    )
+    room = tg_mod.TelegramRoom(id=-100123456, title="General")
+    occupant = tg_mod.TelegramMUCOccupant(
+        id=42, room=room, first_name="Alice", last_name="Smith", username="alice"
+    )
+
+    unpickled_person = pickle.loads(pickle.dumps(person))
+    assert type(unpickled_person) is tg_mod.TelegramPerson
+    assert unpickled_person == person
+    assert unpickled_person.username == "alice"
+
+    unpickled_room = pickle.loads(pickle.dumps(room))
+    assert type(unpickled_room) is tg_mod.TelegramRoom
+    assert unpickled_room == room
+    assert unpickled_room.title == "General"
+
+    unpickled_occupant = pickle.loads(pickle.dumps(occupant))
+    assert type(unpickled_occupant) is tg_mod.TelegramMUCOccupant
+    assert unpickled_occupant == occupant
+    assert unpickled_occupant.room == room
+    assert unpickled_occupant.username == "alice"
+
+    shelf = ShelfStorage(str(tmp_path / "plugin.db"))
+    try:
+        shelf.set("voters", [person, room, occupant])
+        loaded = shelf.get("voters")
+        assert loaded == [person, room, occupant]
+        assert loaded[2].room == room
+    finally:
+        shelf.close()

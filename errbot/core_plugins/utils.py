@@ -4,6 +4,8 @@ from errbot import BotPlugin, botcmd
 
 
 def tail(f, window=20):
+    if window <= 0:
+        return ""
     return "".join(f.readlines()[-window:])
 
 

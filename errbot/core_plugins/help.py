@@ -157,12 +157,14 @@ class Help(BotPlugin):
                     description += cls.__errdoc__ or "\n\n"
                 pairs = []
                 for name, command in cmds:
-                    if self.bot_config.HIDE_RESTRICTED_COMMANDS:
-                        if command._err_command_hidden:
-                            continue
+                    if command._err_command_hidden:
+                        continue
 
-                        if not self.may_access_command(msg, name):
-                            continue
+                    if (
+                        self.bot_config.HIDE_RESTRICTED_COMMANDS
+                        and not self.may_access_command(msg, name)
+                    ):
+                        continue
                     pairs.append((name, command))
 
                 pairs = sorted(pairs)

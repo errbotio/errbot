@@ -398,7 +398,7 @@ class Message:
         :returns:
             A :class:`~errbot.Flow`
         """
-        return self._from
+        return self._flow
 
     def __str__(self):
         return self._body

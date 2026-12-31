@@ -88,8 +88,8 @@ def _tag_botcmd(
     syntax=None,  # botcmd_only
     pattern=None,  # re_cmd only
     flags=0,  # re_cmd only
-    matchall=False,  # re_cmd_only
-    prefixed=True,  # re_cmd_only
+    matchall=False,  # re_cmd only
+    prefixed=True,  # re_cmd only
     _arg=False,
     command_parser=None,  # arg_cmd only
     re_cmd_name_help=None,
@@ -370,6 +370,10 @@ def arg_botcmd(
     .. note::
         The `unpack_args=False` only needs to be specified once, on the bottom `@args_botcmd`
         statement.
+
+    .. note::
+        When stacking multiple `@arg_botcmd` decorators, `template` may be specified at most
+        once on any of the decorators.
     """
     argparse_args = args
     if len(args) >= 1 and callable(args[0]):
@@ -437,6 +441,12 @@ def arg_botcmd(
             # the function has already been wrapped
             # alias it so we can update it's arguments below
             wrapper = func
+            if template is not None:
+                if wrapper._err_command_template is not None:
+                    raise ValueError(
+                        f"arg_botcmd: Only one template may be specified for command {wrapper._err_command_name}."
+                    )
+                wrapper._err_command_template = template
 
         update_wrapper(wrapper, argparse_args, kwargs)
 

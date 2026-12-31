@@ -387,6 +387,8 @@ REVERSE_CHATROOM_RELAY = {}
 # Put it at None if you don't want the chat to
 # reconnect
 # IRC_RECONNECT_ON_DISCONNECT = 5  # Reconnect back to a channel after a disconnection (in seconds)
+# Put it at None if you don't want the bot to
+# reconnect
 
 # The pattern to build a user representation from for ACL matches.
 # The default is "{nick}!{user}@{host}" which results in "zoni!zoni@ams1.groenen.me"

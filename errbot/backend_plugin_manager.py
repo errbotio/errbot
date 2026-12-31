@@ -56,10 +56,10 @@ class BackendPluginManager:
         )
 
     def load_plugin(self) -> Any:
-        plugin_path = self.plugin_info.location.parent
+        # Cast pathlib.Path objects to string type for compatibility with sys.path
+        plugin_path = str(self.plugin_info.location.parent)
         if plugin_path not in sys.path:
-            # Cast pathlib.Path objects to string type for compatibility with sys.path
-            sys.path.append(str(plugin_path))
+            sys.path.append(plugin_path)
         plugin_classes = self.plugin_info.load_plugin_classes(
             self._base_module, self._base_class
         )

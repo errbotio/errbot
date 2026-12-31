@@ -33,11 +33,22 @@ class Plugins(BotPlugin):
             if errors:
                 v = "\n".join(errors.values())
                 yield f"Some plugins are generating errors:\n{v}."
-                # if the load of the plugin failed, uninstall cleanly teh repo
+                # if the load of the plugin failed, uninstall cleanly the repo
+                abs_local_path = os.path.abspath(local_path)
                 for path in errors.keys():
-                    if str(path).startswith(local_path):
+                    try:
+                        in_local_path = (
+                            os.path.commonpath(
+                                [abs_local_path, os.path.abspath(str(path))]
+                            )
+                            == abs_local_path
+                        )
+                    except ValueError:
+                        in_local_path = False
+                    if in_local_path:
                         yield f"Removing {local_path} as it did not load correctly."
                         shutil.rmtree(local_path)
+                        break
             else:
                 yield f"A new plugin repository has been installed correctly from {args}. Refreshing the plugins commands..."
             loading_errors = self._bot.plugin_manager.activate_non_started_plugins()

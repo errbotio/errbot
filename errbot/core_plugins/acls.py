@@ -43,7 +43,7 @@ def ciglob(text, patterns):
     """
     if isinstance(patterns, str):
         patterns = (patterns,)
-    return glob(text.lower(), [p.lower() for p in patterns])
+    return glob(str(text).lower(), [str(p).lower() for p in patterns])
 
 
 class ACLS(BotPlugin):

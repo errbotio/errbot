@@ -64,3 +64,27 @@ def test_markdown_converters_reset_state_between_calls(factory):
 
     second = mdc.convert("plain [docs][1] followup")
     assert "https://example.com/secret" not in second
+
+
+@pytest.mark.parametrize(
+    "factory,expected",
+    [
+        (rendering.text, "Te\n\nst"),
+        (rendering.imtext, "Te\n\nst"),
+        (rendering.ansi, "Te\n\nst\x1b[0m"),
+    ],
+)
+def test_double_linebreak_preserved(factory, expected):
+    mdc = factory()
+    assert mdc.convert("Te\n\nst") == expected
+    assert mdc.convert("First\n\nSecond\n\nThird").split("\n\n") == [
+        "First",
+        "Second",
+        "Third" if factory is not rendering.ansi else "Third\x1b[0m",
+    ]
+
+
+def test_paragraph_after_heading_has_no_leading_space():
+    mdc = rendering.text()
+    assert mdc.convert("# Heading\n\nParagraph") == "HEADING\n\nParagraph"
+    assert mdc.convert("line1\nline2") == "line1\nline2"

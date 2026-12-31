@@ -1,10 +1,9 @@
 import sys
 import threading
 from json import JSONDecodeError
-from urllib.error import HTTPError, URLError
 
 import requests
-from requests.exceptions import ConnectionError
+from requests.exceptions import RequestException
 
 from errbot import BotPlugin
 from errbot.utils import version2tuple
@@ -49,7 +48,7 @@ class VersionChecker(BotPlugin):
             possible_versions = requests.get(HOME).json()
             version = possible_versions.get(f"python{major_py_version}", VERSION)
             self.log.debug("Latest Errbot version is: %s", version)
-        except (HTTPError, URLError, ConnectionError, JSONDecodeError):
+        except (RequestException, JSONDecodeError):
             self.log.info("Could not establish connection to retrieve latest version.")
         return version
 

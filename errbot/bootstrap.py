@@ -132,7 +132,7 @@ def setup_bot(
 
             sentry_integrations.append(FlaskIntegration())
 
-        sentry_options = getattr(config, "SENTRY_OPTIONS", {})
+        sentry_options = dict(getattr(config, "SENTRY_OPTIONS", {}))
         if hasattr(config, "SENTRY_TRANSPORT") and isinstance(
             config.SENTRY_TRANSPORT, tuple
         ):

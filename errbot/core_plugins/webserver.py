@@ -1,3 +1,4 @@
+import copy
 import logging
 import os
 import sys
@@ -204,7 +205,7 @@ class Webserver(BotPlugin):
         make_ssl_certificate(key_path=key_path, cert_path=cert_path)
         yield f"Certificate successfully generated and saved in {self.bot_config.BOT_DATA_DIR}."
 
-        suggested_config = self.config
+        suggested_config = copy.deepcopy(self.config)
         suggested_config["SSL"]["enabled"] = True
         suggested_config["SSL"]["host"] = suggested_config["HOST"]
         suggested_config["SSL"]["port"] = suggested_config["PORT"] + 1

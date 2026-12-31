@@ -54,7 +54,7 @@ class Help(BotPlugin):
         cls_commands = {}
         for name, command in self._bot.all_commands.items():
             cls = self._bot.get_plugin_class_from_method(command)
-            cls = str.__module__ + "." + cls.__name__  # makes the fuul qualified name
+            cls = cls.__module__ + "." + cls.__name__  # makes the full qualified name
             commands = cls_commands.get(cls, [])
             if (
                 not self.bot_config.HIDE_RESTRICTED_COMMANDS
@@ -82,7 +82,8 @@ class Help(BotPlugin):
                 doc = (doc or "(undocumented)").strip().split("\n", 1)[0]
                 commands.append("\t" + self._bot.prefix + name_with_spaces + ": " + doc)
 
-            usage += "\n".join(commands)
+            if commands:
+                usage += "\n".join(commands) + "\n"
         usage += "\n\n"
 
         return "".join(filter(None, [description, usage])).strip()

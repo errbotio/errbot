@@ -17,11 +17,10 @@ class ConnectionMock:
 
 
 class NullBackend(ErrBot):
-    conn = ConnectionMock()
-    running = True
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.conn = ConnectionMock()
+        self.running = True
         self.bot_identifier = self.build_identifier("Err")  # whatever
 
     def serve_forever(self):

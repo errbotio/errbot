@@ -254,8 +254,8 @@ class BotPluginBase(StoreMixin):
         :param args: args for the targetted method
         :param kwargs: kwargs for the targetting method
         """
-        if not kwargs:
-            kwargs = {}
+        # always a new dict, it identifies this poller in current_pollers
+        kwargs = dict(kwargs or {})
         if not args:
             args = []
 
@@ -320,7 +320,9 @@ class BotPluginBase(StoreMixin):
             log.debug("Previous timer found and removed")
             self.current_timers.remove(previous_timer)
 
-        if (method, args, kwargs) in self.current_pollers:
+        # compare by identity: a stopped poller can have been started again with
+        # the same parameters
+        if any(entry[2] is kwargs for entry in self.current_pollers):
             # noinspection PyBroadException
             try:
                 method(*args, **kwargs)

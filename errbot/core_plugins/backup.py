@@ -19,7 +19,7 @@ class Backup(BotPlugin):
             )
             f.write('log.info("Restoring repo_manager.")\n')
             for key, value in self._bot.repo_manager.items():
-                f.write('bot.repo_manager["' + key + '"] = ' + repr(value) + "\n")
+                f.write("bot.repo_manager[" + repr(key) + "] = " + repr(value) + "\n")
             f.write('log.info("Restoring plugin_manager.")\n')
             for (
                 key,
@@ -27,7 +27,7 @@ class Backup(BotPlugin):
             ) in (
                 self._bot.plugin_manager.items()
             ):  # don't mimic that in real plugins, this is core only.
-                f.write('bot.plugin_manager["' + key + '"] = ' + repr(value) + "\n")
+                f.write("bot.plugin_manager[" + repr(key) + "] = " + repr(value) + "\n")
 
             f.write('log.info("Installing plugins.")\n')
             f.write('if "installed_repos" in bot.repo_manager:\n')
@@ -41,12 +41,12 @@ class Backup(BotPlugin):
             for plugin in self._bot.plugin_manager.plugins.values():
                 if plugin._store:
                     f.write(
-                        'pobj = bot.plugin_manager.plugins["' + plugin.name + '"]\n'
+                        "pobj = bot.plugin_manager.plugins[" + repr(plugin.name) + "]\n"
                     )
                     f.write("pobj.init_storage()\n")
 
                     for key, value in plugin.items():
-                        f.write('pobj["' + key + '"] = ' + repr(value) + "\n")
+                        f.write("pobj[" + repr(key) + "] = " + repr(value) + "\n")
                     f.write("pobj.close_storage()\n")
 
         return f'The backup file has been written in "{filename}".'

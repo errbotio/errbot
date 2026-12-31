@@ -133,7 +133,7 @@ class Flows(BotPlugin):
             return
 
         one_stopped = False
-        for flow in self._bot.flow_executor.in_flight:
+        for flow in list(self._bot.flow_executor.in_flight):
             if flow.requestor == msg.frm:
                 flow = self._bot.flow_executor.stop_flow(flow.name, msg.frm)
                 if flow:

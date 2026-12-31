@@ -114,6 +114,19 @@ def test_flows_stop(testbot):
     assert len(testbot.bot.flow_executor.in_flight) == 0
 
 
+def test_flows_stop_all(testbot):
+    assert "Flow w1 started" in testbot.exec_command("!flows start w1")
+    testbot.pop_message()
+    assert "Flow w2 started" in testbot.exec_command("!flows start w2")
+    testbot.pop_message()
+    assert len(testbot.bot.flow_executor.in_flight) == 2
+
+    testbot.push_message("!flows stop")
+    stopped = {testbot.pop_message(), testbot.pop_message()}
+    assert stopped == {"w1 stopped.", "w2 stopped."}
+    assert len(testbot.bot.flow_executor.in_flight) == 0
+
+
 def test_flows_kill(testbot):
     assert "c" in testbot.exec_command("!c")
     flow_message = testbot.bot.pop_message()

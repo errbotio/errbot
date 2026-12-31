@@ -148,3 +148,25 @@ def test_errbot_version_check():
 def test_entry_point_plugin():
     no_plugins_found = entry_point_plugins("errbot.no_plugins")
     assert [] == no_plugins_found
+
+
+def test_repos_uninstall_strips_whitespace():
+    from unittest import mock
+
+    from errbot.core_plugins.plugins import Plugins
+
+    plugin = Plugins.__new__(Plugins)
+    plugin._bot = mock.MagicMock()
+    plugin._bot.prefix = "!"
+    plugin._bot.repo_manager.plugin_dir = "/tmp/plugins"
+    plugin._bot.repo_manager.get_installed_plugin_repos.return_value = {
+        "myrepo": "https://example.com/myrepo.git"
+    }
+
+    output = list(plugin.repos_uninstall(None, "  myrepo  "))
+
+    assert output == ["Repo myrepo removed."]
+    plugin._bot.plugin_manager.remove_plugins_from_path.assert_called_once_with(
+        os.path.join("/tmp/plugins", "myrepo")
+    )
+    plugin._bot.repo_manager.uninstall_repo.assert_called_once_with("myrepo")

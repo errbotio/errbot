@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import copyreg
 import inspect
 import logging
 import sys
@@ -619,6 +620,40 @@ class XMPPBackend(ErrBot):
         self._room_topics = {}
         self.md_xhtml = xhtml()
         self.md_text = text()
+        self._register_identifiers_pickling()
+
+    __bot_instance: Optional[XMPPBackend] = None
+
+    @staticmethod
+    def _unpickle_identifier(kind: str, identifier_str: str):
+        if kind == "person":
+            return XMPPPerson(*split_identifier(identifier_str))
+        bot = XMPPBackend.__bot_instance
+        if bot is None:
+            raise RuntimeError(
+                "XMPPBackend must be initialized before unpickling XMPP room identifiers."
+            )
+        if kind == "room":
+            return bot.query_room(identifier_str)
+        if kind == "occupant":
+            return bot._build_room_occupant(identifier_str)
+        raise ValueError(f"Unknown XMPP identifier kind: {kind!r}")
+
+    @staticmethod
+    def _pickle_identifier(identifier):
+        if isinstance(identifier, XMPPRoomOccupant):
+            return XMPPBackend._unpickle_identifier, ("occupant", str(identifier))
+        if isinstance(identifier, XMPPRoom):
+            return XMPPBackend._unpickle_identifier, ("room", str(identifier))
+        return XMPPBackend._unpickle_identifier, ("person", str(identifier))
+
+    def _register_identifiers_pickling(self) -> None:
+        """Register custom pickling for XMPP identifiers."""
+        XMPPBackend.__bot_instance = self
+        for cls in (XMPPPerson, XMPPRoom, XMPPRoomOccupant):
+            copyreg.pickle(
+                cls, XMPPBackend._pickle_identifier, XMPPBackend._unpickle_identifier
+            )
 
     def create_connection(self) -> XMPPConnection:
         return XMPPConnection(

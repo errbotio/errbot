@@ -1,5 +1,6 @@
 from __future__ import absolute_import
 
+import copyreg
 import logging
 import re
 import struct
@@ -744,6 +745,44 @@ class IRCBackend(ErrBot):
             reconnect_on_disconnect=reconnect_on_disconnect,
         )
         self.md = irc_md()
+        self._register_identifiers_pickling()
+
+    __bot_instance: Optional["IRCBackend"] = None
+
+    @staticmethod
+    def _unpickle_identifier(kind: str, identifier_str: str):
+        if kind == "person":
+            return IRCPerson(identifier_str)
+        bot = IRCBackend.__bot_instance
+        if bot is None:
+            raise RuntimeError(
+                "IRCBackend must be initialized before unpickling IRC room identifiers."
+            )
+        if kind == "room":
+            return bot.query_room(identifier_str)
+        if kind == "occupant":
+            mask, room = identifier_str.split("\n", 1)
+            return IRCRoomOccupant(mask, bot.query_room(room))
+        raise ValueError(f"Unknown IRC identifier kind: {kind!r}")
+
+    @staticmethod
+    def _pickle_identifier(identifier):
+        if isinstance(identifier, IRCRoomOccupant):
+            return IRCBackend._unpickle_identifier, (
+                "occupant",
+                f"{identifier}\n{identifier.room}",
+            )
+        if isinstance(identifier, IRCRoom):
+            return IRCBackend._unpickle_identifier, ("room", str(identifier))
+        return IRCBackend._unpickle_identifier, ("person", str(identifier))
+
+    def _register_identifiers_pickling(self) -> None:
+        """Register custom pickling for IRC identifiers."""
+        IRCBackend.__bot_instance = self
+        for cls in (IRCPerson, IRCRoomOccupant, IRCRoom):
+            copyreg.pickle(
+                cls, IRCBackend._pickle_identifier, IRCBackend._unpickle_identifier
+            )
 
     def set_message_size_limit(self, limit: int = 510, hard_limit: int = 510) -> None:
         """

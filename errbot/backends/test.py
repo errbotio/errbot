@@ -387,7 +387,7 @@ class TestBackend(ErrBot):
 
     def push_presence(self, presence):
         """presence must at least duck type base.Presence"""
-        self.incoming_stanza_queue.put((STZ_PRE, presence), timeout=5)
+        self.incoming_stanza_queue.put((STZ_PRE, presence, None), timeout=5)
 
     def zap_queues(self) -> None:
         while not self.incoming_stanza_queue.empty():
@@ -622,11 +622,11 @@ class FullStackTest(unittest.TestCase, TestBot):
         extra_config=None,
     ) -> None:
         """
+        :param extra_config: Piece of extra configuration you want to inject to the config.
         :param extra_plugin_dir: Path to a directory from which additional
             plugins should be loaded.
         :param loglevel: Logging verbosity. Expects one of the constants
             defined by the logging module.
-        :param extra_config: Piece of extra bot config in a dict.
         """
         if extra_plugin_dir is None:
             extra_plugin_dir = str(pathlib.Path(".").resolve().parent.parent.absolute())

@@ -80,9 +80,10 @@ class ChatRoom(BotPlugin):
         arglen = len(args)
         if arglen < 1:
             return "Please tell me which chatroom to join."
-        args[0].strip()
-
-        room_name, password = (args[0], None) if arglen == 1 else (args[0], args[1])
+        room_name = args[0].strip()
+        if not room_name:
+            return "Please tell me which chatroom to join."
+        password = None if arglen == 1 else args[1]
         room = self.query_room(room_name)
         if room is None:
             return f"Cannot find room {room_name}."

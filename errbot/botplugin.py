@@ -40,6 +40,8 @@ def recurse_check_structure(sample: Any, to_check: Any) -> None:
         )
 
     if sample_type in (list, tuple):
+        if not sample:
+            return
         for element in to_check:
             recurse_check_structure(sample[0], element)
         return
@@ -775,8 +777,8 @@ class BotPlugin(BotPluginBase):
         :param interval: interval in seconds
         :param method: targetted method
         :param times:
-            number of times polling should happen (defaults to``None``
-            which causes the polling to happen indefinitely)
+            number of times polling should happen (defaults to``None`` which
+            causes the polling to happen indefinitely)
         :param args: args for the targetted method
         :param kwargs: kwargs for the targetting method
 

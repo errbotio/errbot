@@ -91,6 +91,8 @@ def irc_backend(monkeypatch, tmp_path):
     fake_client = types.ModuleType("irc.client")
     fake_client.NickMask = FakeNickMask
     fake_client.ServerNotConnectedError = FakeServerNotConnectedError
+    fake_client.ServerConnection = object
+    fake_client.Event = object
     fake_irc.connection = fake_connection
     fake_irc.bot = fake_bot
     fake_irc.client = fake_client

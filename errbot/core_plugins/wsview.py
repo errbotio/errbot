@@ -100,7 +100,7 @@ class WebView(View):
             response = self.func(content, **kwargs)
         else:
             data = try_decode_json(request)
-            if not data:
+            if data is None:
                 if hasattr(request, "forms"):
                     data = dict(request.forms)  # form encoded
                 else:

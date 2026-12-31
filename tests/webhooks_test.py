@@ -528,3 +528,10 @@ def test_route_reload_with_expanded_and_changed_methods(webhook_testbot):
 
     assert requests.get(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v3"
     assert requests.post(f"http://localhost:{WEBSERVER_PORT}/verbs/expand").text == "v3"
+
+
+@pytest.mark.parametrize("payload", [{}, [], False, 0, ""])
+def test_falsy_json_is_automatically_decoded(webhook_testbot, payload):
+    assert requests.post(
+        f"http://localhost:{WEBSERVER_PORT}/webhook1", json.dumps(payload)
+    ).text == repr(payload)

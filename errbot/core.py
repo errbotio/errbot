@@ -850,7 +850,7 @@ class ErrBot(Backend, StoreMixin):
             return command.__doc__
         ununderscore_keys = (m.replace("_", " ") for m in self.all_commands.keys())
         pat = re.compile(rf'!({"|".join(ununderscore_keys)})')
-        return re.sub(pat, self.prefix + "\1", command.__doc__)
+        return re.sub(pat, lambda m: self.prefix + m.group(1), command.__doc__)
 
     @staticmethod
     def get_plugin_class_from_method(meth):

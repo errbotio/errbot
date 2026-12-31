@@ -198,6 +198,8 @@ def _replace_charref(s):
         # named charref
         if s in SAFE_ENTITIES:
             return SAFE_ENTITIES[s]
+        if s.endswith(";") and s[:-1] in SAFE_ENTITIES:
+            return SAFE_ENTITIES[s[:-1]]
         # find the longest matching name (as defined by the standard)
         for x in range(len(s) - 1, 1, -1):
             if s[:x] in SAFE_ENTITIES:

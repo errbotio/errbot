@@ -371,8 +371,8 @@ class BotPluginManager(StoreMixin):
                     if name not in self.plugins_callback_order and plugin.is_activated
                 ]
             else:
-                plugin = self.plugins[name]
-                if plugin.is_activated:
+                plugin = self.plugins.get(name)
+                if plugin and plugin.is_activated:
                     all_plugins.append(plugin)
         return all_plugins
 

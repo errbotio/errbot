@@ -106,3 +106,9 @@ def test_split_string_after_returns_two_chunks_when_chunksize_equals_half_length
     splitter = split_string_after(str_, int(len(str_) / 2))
     split = [chunk for chunk in splitter]
     assert ["foobar2000", "foobar2000"] == split
+
+
+@pytest.mark.parametrize("chunk_size", [0, -1, -5])
+def test_split_string_after_rejects_non_positive_chunk_size(chunk_size):
+    with pytest.raises(ValueError, match="Chunk size must be positive"):
+        list(split_string_after("foobar2000", chunk_size))

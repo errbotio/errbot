@@ -148,3 +148,30 @@ def test_errbot_version_check():
 def test_entry_point_plugin():
     no_plugins_found = entry_point_plugins("errbot.no_plugins")
     assert [] == no_plugins_found
+
+
+def test_plugin_admin_commands_strip_whitespace():
+    from unittest import mock
+
+    from errbot.core_plugins.plugins import Plugins
+
+    plugin = Plugins.__new__(Plugins)
+    plugin._bot = mock.MagicMock()
+    pm = plugin._bot.plugin_manager
+    pm.get_all_plugin_names.return_value = ["Demo"]
+    pm.get_all_active_plugin_names.return_value = ["Demo"]
+    pm.plugin_infos = {"Demo": "info"}
+    pm.plugins = {"Demo": "obj"}
+    pm.blacklist_plugin.return_value = "blacklisted"
+    pm.unblacklist_plugin.return_value = "unblacklisted"
+
+    assert plugin.plugin_blacklist(None, "  Demo  ") == "blacklisted"
+    pm.deactivate_plugin.assert_called_once_with("Demo")
+    pm.blacklist_plugin.assert_called_once_with("Demo")
+
+    assert plugin.plugin_unblacklist(None, "  Demo  ") == "unblacklisted"
+    pm.unblacklist_plugin.assert_called_once_with("Demo")
+
+    info = plugin.plugin_info(None, "  Demo  ")
+    assert info["plugin_info"] == "info"
+    assert info["plugin"] == "obj"

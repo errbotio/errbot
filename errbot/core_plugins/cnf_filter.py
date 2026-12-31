@@ -28,7 +28,7 @@ class CommandNotFoundFilter(BotPlugin):
 
         for prefix in self.bot_config.BOT_ALT_PREFIXES + (self.bot_config.BOT_PREFIX,):
             if command.startswith(prefix):
-                command = command.replace(prefix, "", 1)
+                command = command.replace(prefix, "", 1).lstrip()
                 break
 
         command_args = command.split(" ", 1)

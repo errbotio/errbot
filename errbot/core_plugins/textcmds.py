@@ -33,6 +33,9 @@ class TextModeCmds(BotPlugin):
         self._bot._multiline = self[MULTILINE]
 
     def deactivate(self):
+        if self.mode != "text":
+            return
+
         # Save the live state.
         self[INROOM] = self._bot._inroom
         self[USER] = self._bot.user

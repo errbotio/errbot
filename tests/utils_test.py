@@ -1,6 +1,8 @@
 # coding=utf-8
 import logging
 import sys
+import threading
+import time
 from datetime import timedelta
 
 import pytest
@@ -12,6 +14,7 @@ from errbot.storage import StoreMixin
 from errbot.storage.base import StoragePluginBase
 from errbot.utils import (
     format_timedelta,
+    rate_limited,
     split_string_after,
     version2tuple,
 )
@@ -106,3 +109,53 @@ def test_split_string_after_returns_two_chunks_when_chunksize_equals_half_length
     splitter = split_string_after(str_, int(len(str_) / 2))
     split = [chunk for chunk in splitter]
     assert ["foobar2000", "foobar2000"] == split
+
+
+def test_rate_limited_waits_between_sequential_calls():
+    calls = []
+
+    @rate_limited(0.05)
+    def record(value):
+        calls.append((value, time.monotonic()))
+        return value
+
+    start = time.monotonic()
+    assert record("a") == "a"
+    assert record("b") == "b"
+    elapsed = time.monotonic() - start
+
+    assert elapsed >= 0.04
+    assert [value for value, _ in calls] == ["a", "b"]
+
+
+def test_rate_limited_serializes_concurrent_calls():
+    calls = []
+    calls_lock = threading.Lock()
+
+    @rate_limited(0.05)
+    def record(value):
+        with calls_lock:
+            calls.append((value, time.monotonic()))
+        return value
+
+    barrier = threading.Barrier(5)
+    results = []
+
+    def worker(value):
+        barrier.wait()
+        results.append(record(value))
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(5)]
+    start = time.monotonic()
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    elapsed = time.monotonic() - start
+
+    assert sorted(results) == list(range(5))
+    assert len(calls) == 5
+    timestamps = sorted(timestamp for _, timestamp in calls)
+    # Four intervals of 0.05s must separate the five concurrent callers.
+    assert timestamps[-1] - timestamps[0] >= 0.15
+    assert elapsed >= 0.15

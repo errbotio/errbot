@@ -480,14 +480,18 @@ class IRCConnection(SingleServerIRCBot):
     def send_private_message(self, to, line: str) -> None:
         try:
             self.connection.privmsg(to, line)
-        except (ServerNotConnectedError, OSError, ValueError) as exc:
+        except (ServerNotConnectedError, OSError) as exc:
             log.debug("Could not send IRC private message to %s: %s", to, exc)
+        except ValueError as exc:
+            log.warning("Could not send IRC private message to %s: %s", to, exc)
 
     def send_public_message(self, to, line: str) -> None:
         try:
             self.connection.privmsg(to, line)
-        except (ServerNotConnectedError, OSError, ValueError) as exc:
+        except (ServerNotConnectedError, OSError) as exc:
             log.debug("Could not send IRC public message to %s: %s", to, exc)
+        except ValueError as exc:
+            log.warning("Could not send IRC public message to %s: %s", to, exc)
 
     def on_disconnect(self, connection, event) -> None:
         self._rooms = {}

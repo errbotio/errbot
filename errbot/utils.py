@@ -134,9 +134,10 @@ def rate_limited(min_interval: Union[float, int]):
                 if left_to_wait > 0:
                     log.debug("Wait %f due to rate limiting...", left_to_wait)
                     time.sleep(left_to_wait)
-                ret = func(*args, **kargs)
-                last_time_called[0] = time.time()
-                return ret
+                try:
+                    return func(*args, **kargs)
+                finally:
+                    last_time_called[0] = time.time()
 
         return rate_limited_function
 

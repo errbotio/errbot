@@ -1,6 +1,8 @@
 import concurrent.futures
 import importlib
 import sys
+import threading
+import time
 import types
 from types import SimpleNamespace
 
@@ -140,3 +142,32 @@ def test_send_public_message_ignores_closed_ssl_socket(irc_module):
     conn = make_connection(irc_module, privmsg)
 
     conn.send_public_message("#general", "hello")
+
+
+def test_send_private_message_rate_limits_concurrent_calls(irc_module):
+    calls = []
+    conn = irc_module.IRCConnection(
+        bot=SimpleNamespace(),
+        nickname="errbot",
+        server="irc.example.net",
+        private_rate=0.05,
+        channel_rate=0,
+    )
+    conn.connection.privmsg = lambda to, line: calls.append((to, line))
+
+    barrier = threading.Barrier(3)
+
+    def worker(idx):
+        barrier.wait()
+        conn.send_private_message("alice", f"msg {idx}")
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(3)]
+    start = time.monotonic()
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    elapsed = time.monotonic() - start
+
+    assert sorted(line for _, line in calls) == ["msg 0", "msg 1", "msg 2"]
+    assert elapsed >= 0.08

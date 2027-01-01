@@ -128,6 +128,23 @@ def test_rate_limited_waits_between_sequential_calls():
     assert [value for value, _ in calls] == ["a", "b"]
 
 
+def test_rate_limited_advances_window_when_call_raises():
+    calls = []
+
+    @rate_limited(0.05)
+    def fail():
+        calls.append(time.monotonic())
+        raise RuntimeError("send failed")
+
+    with pytest.raises(RuntimeError):
+        fail()
+    with pytest.raises(RuntimeError):
+        fail()
+
+    assert len(calls) == 2
+    assert calls[1] - calls[0] >= 0.04
+
+
 def test_rate_limited_serializes_concurrent_calls():
     calls = []
     calls_lock = threading.Lock()

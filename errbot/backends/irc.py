@@ -9,7 +9,6 @@ import sys
 import threading
 from typing import Any, BinaryIO, List, Optional, Union
 
-from markdown import Markdown
 from markdown.extensions.extra import ExtraExtension
 
 from errbot.backends.base import (
@@ -24,6 +23,7 @@ from errbot.backends.base import (
     Stream,
 )
 from errbot.core import ErrBot
+from errbot.rendering import ThreadSafeMarkdown
 from errbot.rendering.ansiext import NSC, AnsiExtension, CharacterTable, enable_format
 from errbot.utils import rate_limited
 
@@ -76,9 +76,11 @@ except ImportError:
     sys.exit(-1)
 
 
-def irc_md() -> Markdown:
+def irc_md() -> ThreadSafeMarkdown:
     """This makes a converter from markdown to mirc color format."""
-    md = Markdown(output_format="irc", extensions=[ExtraExtension(), AnsiExtension()])
+    md = ThreadSafeMarkdown(
+        output_format="irc", extensions=[ExtraExtension(), AnsiExtension()]
+    )
     md.stripTopLevelTags = False
     return md
 
@@ -478,14 +480,14 @@ class IRCConnection(SingleServerIRCBot):
     def send_private_message(self, to, line: str) -> None:
         try:
             self.connection.privmsg(to, line)
-        except ServerNotConnectedError:
-            pass  # the message will be lost
+        except (ServerNotConnectedError, OSError, ValueError) as exc:
+            log.debug("Could not send IRC private message to %s: %s", to, exc)
 
     def send_public_message(self, to, line: str) -> None:
         try:
             self.connection.privmsg(to, line)
-        except ServerNotConnectedError:
-            pass  # the message will be lost
+        except (ServerNotConnectedError, OSError, ValueError) as exc:
+            log.debug("Could not send IRC public message to %s: %s", to, exc)
 
     def on_disconnect(self, connection, event) -> None:
         self._rooms = {}

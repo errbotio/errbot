@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import sys
+import threading
 import time
 from functools import wraps
 from platform import system
@@ -123,17 +124,20 @@ def rate_limited(min_interval: Union[float, int]):
 
     def decorate(func):
         last_time_called = [0.0]
+        lock = threading.Lock()
 
         def rate_limited_function(*args, **kargs):
-            elapsed = time.time() - last_time_called[0]
-            log.debug("Elapsed %f since last call", elapsed)
-            left_to_wait = min_interval - elapsed
-            if left_to_wait > 0:
-                log.debug("Wait %f due to rate limiting...", left_to_wait)
-                time.sleep(left_to_wait)
-            ret = func(*args, **kargs)
-            last_time_called[0] = time.time()
-            return ret
+            with lock:
+                elapsed = time.time() - last_time_called[0]
+                log.debug("Elapsed %f since last call", elapsed)
+                left_to_wait = min_interval - elapsed
+                if left_to_wait > 0:
+                    log.debug("Wait %f due to rate limiting...", left_to_wait)
+                    time.sleep(left_to_wait)
+                try:
+                    return func(*args, **kargs)
+                finally:
+                    last_time_called[0] = time.time()
 
         return rate_limited_function
 

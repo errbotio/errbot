@@ -328,9 +328,12 @@ def telegram_backend(monkeypatch, tmp_path):
     class FakeTelegramError(Exception):
         pass
 
-    fake_telegram.TelegramError = FakeTelegramError
+    fake_telegram_error = types.ModuleType("telegram.error")
+    fake_telegram_error.TelegramError = FakeTelegramError
+    fake_telegram.error = fake_telegram_error
 
     monkeypatch.setitem(sys.modules, "telegram", fake_telegram)
+    monkeypatch.setitem(sys.modules, "telegram.error", fake_telegram_error)
     monkeypatch.delitem(sys.modules, "errbot.backends.telegram_messenger", raising=False)
 
     module = importlib.import_module("errbot.backends.telegram_messenger")

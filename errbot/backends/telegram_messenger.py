@@ -261,6 +261,52 @@ class TelegramBackend(ErrBot):
             log.debug("Triggering disconnect callback")
             self.disconnect_callback()
 
+    def _build_message_from_telegram(
+        self, message, include_parent: bool = True
+    ) -> Message:
+        text = message.text
+        if text is None:
+            text = getattr(message, "caption", None) or ""
+        message_instance = self.build_message(text)
+
+        chat_type = (
+            message.chat["type"]
+            if hasattr(message.chat, "__getitem__")
+            else getattr(message.chat, "type", None)
+        )
+        from_user = getattr(message, "from_user", None)
+        if chat_type == "private":
+            if from_user is not None:
+                message_instance.frm = TelegramPerson(
+                    id=from_user.id,
+                    first_name=from_user.first_name,
+                    last_name=from_user.last_name,
+                    username=from_user.username,
+                )
+            message_instance.to = self.bot_identifier
+        else:
+            room = TelegramRoom(id=message.chat.id, title=message.chat.title)
+            if from_user is not None:
+                message_instance.frm = TelegramMUCOccupant(
+                    id=from_user.id,
+                    room=room,
+                    first_name=from_user.first_name,
+                    last_name=from_user.last_name,
+                    username=from_user.username,
+                )
+            message_instance.to = room
+
+        message_instance.extras["message_id"] = message.message_id
+
+        if include_parent:
+            reply_to = getattr(message, "reply_to_message", None)
+            if reply_to is not None:
+                message_instance.parent = self._build_message_from_telegram(
+                    reply_to, include_parent=False
+                )
+
+        return message_instance
+
     def _handle_message(self, message: Message) -> None:
         """
         Handle a received message.
@@ -273,33 +319,28 @@ class TelegramBackend(ErrBot):
             log.warning("Unhandled message type (not a text message) ignored")
             return
 
-        message_instance = self.build_message(message.text)
-        if message.chat["type"] == "private":
-            message_instance.frm = TelegramPerson(
-                id=message.from_user.id,
-                first_name=message.from_user.first_name,
-                last_name=message.from_user.last_name,
-                username=message.from_user.username,
-            )
-            message_instance.to = self.bot_identifier
-        else:
-            room = TelegramRoom(id=message.chat.id, title=message.chat.title)
-            message_instance.frm = TelegramMUCOccupant(
-                id=message.from_user.id,
-                room=room,
-                first_name=message.from_user.first_name,
-                last_name=message.from_user.last_name,
-                username=message.from_user.username,
-            )
-            message_instance.to = room
-        message_instance.extras["message_id"] = message.message_id
+        message_instance = self._build_message_from_telegram(message)
         self.callback_message(message_instance)
 
     def send_message(self, msg: Message) -> None:
         super().send_message(msg)
         body = self.md_converter.convert(msg.body)
+        kwargs = {}
+        if msg.parent is not None:
+            reply_to_message_id = (
+                msg.parent.extras.get("message_id")
+                if getattr(msg.parent, "extras", None)
+                else None
+            )
+            if reply_to_message_id is not None:
+                kwargs["reply_to_message_id"] = reply_to_message_id
+            else:
+                log.warning(
+                    "Parent message does not contain a Telegram message_id; "
+                    "sending message without reply context."
+                )
         try:
-            self.telegram.sendMessage(msg.to.id, body)
+            self.telegram.sendMessage(msg.to.id, body, **kwargs)
         except Exception:
             log.exception(
                 f"An exception occurred while trying to send the following message to {msg.to.id}: {msg.body}"
@@ -336,6 +377,8 @@ class TelegramBackend(ErrBot):
             response.to = msg.frm
         else:
             response.to = msg.frm if msg.is_direct else msg.to
+        if threaded and not private:
+            response.parent = msg
         return response
 
     @property

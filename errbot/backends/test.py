@@ -289,9 +289,10 @@ class TestBackend(ErrBot):
         self,
         user: Identifier,
         fsource: Optional[BinaryIO],
-        name: Optional[str],
-        size: Optional[int],
-        stream_type: Optional[str],
+        name: Optional[str] = None,
+        size: Optional[int] = None,
+        stream_type: Optional[str] = None,
+        in_reply_to: Optional[Message] = None,
     ) -> None:
         # Just dump the stream contents to the message queue
         self.outgoing_message_queue.put(fsource.read())

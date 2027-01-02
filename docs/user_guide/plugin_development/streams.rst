@@ -35,8 +35,43 @@ You can use :func:`~errbot.botplugin.BotPlugin.send_stream_request` to initiate 
 
 .. code-block:: python
 
-    stream = self.send_stream_request(msg.frm, open('/tmp/myfile.zip', 'r'), name='bills.zip', stream_type='application/zip')
+    stream = self.send_stream_request(
+        msg.frm,
+        open('/tmp/myfile.zip', 'rb'),
+        name='bills.zip',
+        stream_type='application/zip',
+    )
 
 The returned stream object can be used to monitor the progress of the transfer with `stream.status`, `stream.transfered` etc...
 See :class:`~errbot.backends.base.Stream` for more details.
+
+Sending a file as a threaded reply (experimental)
+-------------------------------------------------
+
+You can optionally pass ``in_reply_to=msg`` to :func:`~errbot.botplugin.BotPlugin.send_stream_request` to upload a file
+as a reply to an existing message or thread on backends that support it (such as Slack v3, Mattermost, and Telegram):
+
+.. code-block:: python
+
+    import io
+    from errbot import BotPlugin, botcmd
+
+    class ReportPlugin(BotPlugin):
+        @botcmd
+        def report(self, msg, args):
+            target = msg.frm.room if msg.is_group else msg.frm
+            stream = self.send_stream_request(
+                target,
+                io.BytesIO(b"report contents\n"),
+                name='report.txt',
+                stream_type='text/plain',
+                in_reply_to=msg,
+            )
+
+.. note::
+
+    ``in_reply_to`` on :func:`~errbot.botplugin.BotPlugin.send_stream_request` is experimental. Backends that do not
+    support threaded or reply file uploads fall back to sending the file without reply context. Because transfers may
+    run asynchronously in a background thread, keep file handles open until transfer completes or pass an in-memory
+    stream such as ``io.BytesIO``.
 

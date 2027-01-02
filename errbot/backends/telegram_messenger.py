@@ -419,6 +419,7 @@ class TelegramBackend(ErrBot):
         name: Optional[str] = "file",
         size: Optional[int] = None,
         stream_type: Optional[str] = None,
+        in_reply_to: Optional[Message] = None,
     ) -> Union[str, Stream]:
         """Starts a file transfer.
 
@@ -466,15 +467,28 @@ class TelegramBackend(ErrBot):
             return bool(urlparse(url).scheme)
 
         content, meta = _telegram_metadata(fsource)
+        upload_kwargs = dict(meta or {})
+        if in_reply_to is not None:
+            reply_id = (
+                in_reply_to.extras.get("message_id")
+                if getattr(in_reply_to, "extras", None)
+                else None
+            )
+            if reply_id is not None:
+                upload_kwargs.setdefault("reply_to_message_id", reply_id)
+
         if isinstance(content, str):
             if not _is_valid_url(content):
                 raise ValueError(f"Not valid URL: {content}")
 
             self._telegram_special_message(
-                chat_id=identifier.id, content=content, msg_type=stream_type, **meta
+                chat_id=identifier.id,
+                content=content,
+                msg_type=stream_type,
+                **upload_kwargs,
             )
             log.debug(
-                "Requesting upload of %s to %s (size hint: %d, stream type: %s).",
+                "Requesting upload of %s to %s (size hint: %s, stream type: %s).",
                 name,
                 identifier.username,
                 size,
@@ -483,15 +497,19 @@ class TelegramBackend(ErrBot):
 
             stream = content
         else:
-            stream = Stream(identifier, content, name, size, stream_type)
+            stream = Stream(
+                identifier, content, name, size, stream_type, in_reply_to=in_reply_to
+            )
             log.debug(
-                "Requesting upload of %s to %s (size hint: %d, stream type: %s)",
+                "Requesting upload of %s to %s (size hint: %s, stream type: %s)",
                 name,
                 identifier,
                 size,
                 stream_type,
             )
-            self.thread_pool.apply_async(self._telegram_upload_stream, (stream,))
+            self.thread_pool.apply_async(
+                self._telegram_upload_stream, (stream,), upload_kwargs
+            )
 
         return stream
 

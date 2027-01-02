@@ -692,12 +692,14 @@ class Stream(io.BufferedReader):
         name: str = None,
         size: int = None,
         stream_type: str = None,
+        in_reply_to: Optional[Message] = None,
     ):
         super().__init__(fsource)
         self._identifier = identifier
         self._name = name
         self._size = size
         self._stream_type = stream_type
+        self._in_reply_to = in_reply_to
         self._status = STREAM_WAITING_TO_START
         self._reason = DEFAULT_REASON
         self._transfered = 0
@@ -738,6 +740,13 @@ class Stream(io.BufferedReader):
         The mimetype of the stream if it is known or None.
         """
         return self._stream_type
+
+    @property
+    def in_reply_to(self) -> Optional[Message]:
+        """
+        The original message this stream is a reply to, if any.
+        """
+        return self._in_reply_to
 
     @property
     def status(self) -> str:
@@ -782,7 +791,12 @@ class Stream(io.BufferedReader):
         Creates a clone and with an alternative stream
         """
         return Stream(
-            self._identifier, new_fsource, self._name, self._size, self._stream_type
+            self._identifier,
+            new_fsource,
+            self._name,
+            self._size,
+            self._stream_type,
+            in_reply_to=self._in_reply_to,
         )
 
     def ack_data(self, length: int) -> None:

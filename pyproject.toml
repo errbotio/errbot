@@ -43,7 +43,7 @@ slack = ["errbot-backend-slackv3==0.3.2"]
 discord = ["err-backend-discord==3.0.1"]
 mattermost = ["err-backend-mattermost==3.0.0"]
 IRC = ["irc==20.5.0"]
-telegram = ["python-telegram-bot==13.15"]
+telegram = ["python-telegram-bot==22.8"]
 XMPP = [
     "slixmpp==1.12.0; python_version < '3.11'",
     "slixmpp==1.15.0; python_version >= '3.11'",

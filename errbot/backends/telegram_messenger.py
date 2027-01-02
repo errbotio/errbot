@@ -1,6 +1,10 @@
+import asyncio
+import inspect
 import logging
 import sys
+import threading
 from typing import Any, BinaryIO, Optional, Union
+from urllib.parse import urlparse
 
 from errbot.backends.base import (
     ONLINE,
@@ -22,6 +26,7 @@ UPDATES_OFFSET_KEY = "_telegram_updates_offset"
 
 try:
     import telegram
+    from telegram.error import TelegramError
 except ImportError:
     log.exception("Could not start the Telegram back-end")
     log.fatal(
@@ -201,10 +206,57 @@ class TelegramBackend(ErrBot):
             sys.exit(1)
         self.telegram = None  # Will be initialized in serve_once
         self.bot_instance = None  # Will be set in serve_once
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._loop_thread: Optional[threading.Thread] = None
 
         compact = config.COMPACT_OUTPUT if hasattr(config, "COMPACT_OUTPUT") else False
         enable_format("text", TEXT_CHRS, borders=not compact)
         self.md_converter = text()
+
+    def _start_loop(self) -> None:
+        if self._loop is not None and not self._loop.is_closed():
+            return
+        loop = asyncio.new_event_loop()
+        started = threading.Event()
+
+        def _runner() -> None:
+            asyncio.set_event_loop(loop)
+            loop.call_soon(started.set)
+            loop.run_forever()
+
+        thread = threading.Thread(
+            target=_runner, name="Telegram event loop", daemon=True
+        )
+        thread.start()
+        started.wait()
+        self._loop = loop
+        self._loop_thread = thread
+
+    def _stop_loop(self) -> None:
+        loop = self._loop
+        thread = self._loop_thread
+        self._loop = None
+        self._loop_thread = None
+        if loop is not None and not loop.is_closed():
+            if loop.is_running():
+                loop.call_soon_threadsafe(loop.stop)
+            if thread is not None and thread.is_alive():
+                thread.join(timeout=5)
+            if not loop.is_running():
+                loop.close()
+
+    def _run_coro(self, result: Any) -> Any:
+        if not inspect.isawaitable(result):
+            return result
+        loop = self._loop
+        if loop is not None and not loop.is_closed() and loop.is_running():
+            fut = asyncio.run_coroutine_threadsafe(result, loop)
+            try:
+                return fut.result()
+            except KeyboardInterrupt:
+                fut.cancel()
+                raise
+        return asyncio.run(result)
 
     def set_message_size_limit(self, limit: int = 1024, hard_limit: int = 1024) -> None:
         """
@@ -212,13 +264,24 @@ class TelegramBackend(ErrBot):
         """
         super().set_message_size_limit(limit, hard_limit)
 
-    def serve_once(self) -> None:
+    def serve_once(self) -> bool:
         log.info("Initializing connection")
+        self._start_loop()
+        initialized = False
+        connected = False
         try:
             self.telegram = telegram.Bot(token=self.token)
-            me = self.telegram.getMe()
-        except telegram.TelegramError as e:
+            self._run_coro(self.telegram.initialize())
+            initialized = True
+            me = self._run_coro(self.telegram.get_me())
+        except TelegramError as e:
             log.error("Connection failure: %s", e.message)
+            if initialized:
+                try:
+                    self._run_coro(self.telegram.shutdown())
+                except Exception:
+                    log.debug("Error shutting down Telegram client after failed connect", exc_info=True)
+            self._stop_loop()
             return False
 
         self.bot_identifier = TelegramPerson(
@@ -231,6 +294,7 @@ class TelegramBackend(ErrBot):
         log.info("Connected")
         self.reset_reconnection_count()
         self.connect_callback()
+        connected = True
 
         try:
             offset = self[UPDATES_OFFSET_KEY]
@@ -240,11 +304,14 @@ class TelegramBackend(ErrBot):
         try:
             while True:
                 log.debug("Getting updates with offset %s", offset)
-                for update in self.telegram.getUpdates(offset=offset, timeout=60):
+                updates = self._run_coro(
+                    self.telegram.get_updates(offset=offset, timeout=60)
+                )
+                for update in updates:
                     offset = update.update_id + 1
                     self[UPDATES_OFFSET_KEY] = offset
                     log.debug("Processing update: %s", update)
-                    if not hasattr(update, "message"):
+                    if getattr(update, "message", None) is None:
                         log.warning("Unknown update type (no message present)")
                         continue
                     try:
@@ -257,9 +324,17 @@ class TelegramBackend(ErrBot):
             return True
         except Exception:
             log.exception("Error reading from Telegram updates stream:")
+            return False
         finally:
-            log.debug("Triggering disconnect callback")
-            self.disconnect_callback()
+            if connected:
+                log.debug("Triggering disconnect callback")
+                self.disconnect_callback()
+            if initialized and self.telegram is not None:
+                try:
+                    self._run_coro(self.telegram.shutdown())
+                except Exception:
+                    log.debug("Error shutting down Telegram client", exc_info=True)
+            self._stop_loop()
 
     def _handle_message(self, message: Message) -> None:
         """
@@ -299,7 +374,9 @@ class TelegramBackend(ErrBot):
         super().send_message(msg)
         body = self.md_converter.convert(msg.body)
         try:
-            self.telegram.sendMessage(msg.to.id, body)
+            self._run_coro(
+                self.telegram.send_message(chat_id=msg.to.id, text=body)
+            )
         except Exception:
             log.exception(
                 f"An exception occurred while trying to send the following message to {msg.to.id}: {msg.body}"
@@ -367,25 +444,37 @@ class TelegramBackend(ErrBot):
     ) -> telegram.Message:
         """Send special message."""
         if msg_type == "document":
-            msg = self.telegram.sendDocument(
-                chat_id=chat_id, document=content, **kwargs
+            msg = self._run_coro(
+                self.telegram.send_document(
+                    chat_id=chat_id, document=content, **kwargs
+                )
             )
         elif msg_type == "photo":
-            msg = self.telegram.sendPhoto(chat_id=chat_id, photo=content, **kwargs)
-
+            msg = self._run_coro(
+                self.telegram.send_photo(chat_id=chat_id, photo=content, **kwargs)
+            )
         elif msg_type == "audio":
-            msg = self.telegram.sendAudio(chat_id=chat_id, audio=content, **kwargs)
-
+            msg = self._run_coro(
+                self.telegram.send_audio(chat_id=chat_id, audio=content, **kwargs)
+            )
         elif msg_type == "video":
-            msg = self.telegram.sendVideo(chat_id=chat_id, video=content, **kwargs)
+            msg = self._run_coro(
+                self.telegram.send_video(chat_id=chat_id, video=content, **kwargs)
+            )
         elif msg_type == "sticker":
-            msg = self.telegram.sendSticker(chat_id=chat_id, sticker=content, **kwargs)
+            msg = self._run_coro(
+                self.telegram.send_sticker(
+                    chat_id=chat_id, sticker=content, **kwargs
+                )
+            )
         elif msg_type == "location":
-            msg = self.telegram.sendLocation(
-                chat_id=chat_id,
-                latitude=kwargs.pop("latitude", ""),
-                longitude=kwargs.pop("longitude", ""),
-                **kwargs,
+            msg = self._run_coro(
+                self.telegram.send_location(
+                    chat_id=chat_id,
+                    latitude=kwargs.pop("latitude", ""),
+                    longitude=kwargs.pop("longitude", ""),
+                    **kwargs,
+                )
             )
         else:
             raise ValueError(
@@ -398,6 +487,8 @@ class TelegramBackend(ErrBot):
         msg = None
         try:
             stream.accept()
+            if stream.stream_type == "document" and stream.name:
+                kwargs.setdefault("filename", stream.name)
             msg = self._telegram_special_message(
                 chat_id=stream.identifier.id,
                 content=stream.raw,
@@ -458,23 +549,22 @@ class TelegramBackend(ErrBot):
                 return fsource, None
 
         def _is_valid_url(url) -> bool:
-            try:
-                from urlparse import urlparse
-            except Exception:
-                from urllib.parse import urlparse
-
             return bool(urlparse(url).scheme)
 
         content, meta = _telegram_metadata(fsource)
+        upload_kwargs = dict(meta or {})
         if isinstance(content, str):
             if not _is_valid_url(content):
                 raise ValueError(f"Not valid URL: {content}")
 
             self._telegram_special_message(
-                chat_id=identifier.id, content=content, msg_type=stream_type, **meta
+                chat_id=identifier.id,
+                content=content,
+                msg_type=stream_type,
+                **upload_kwargs,
             )
             log.debug(
-                "Requesting upload of %s to %s (size hint: %d, stream type: %s).",
+                "Requesting upload of %s to %s (size hint: %s, stream type: %s).",
                 name,
                 identifier.username,
                 size,
@@ -485,13 +575,15 @@ class TelegramBackend(ErrBot):
         else:
             stream = Stream(identifier, content, name, size, stream_type)
             log.debug(
-                "Requesting upload of %s to %s (size hint: %d, stream type: %s)",
+                "Requesting upload of %s to %s (size hint: %s, stream type: %s)",
                 name,
                 identifier,
                 size,
                 stream_type,
             )
-            self.thread_pool.apply_async(self._telegram_upload_stream, (stream,))
+            self.thread_pool.apply_async(
+                self._telegram_upload_stream, (stream,), upload_kwargs
+            )
 
         return stream
 

@@ -1,3 +1,4 @@
+import inspect
 import logging
 import re
 import shlex
@@ -721,18 +722,39 @@ class BotPlugin(BotPluginBase):
         name: str = None,
         size: int = None,
         stream_type: str = None,
-    ) -> Callable:
+        in_reply_to: Optional[Message] = None,
+    ) -> Stream:
         """
         Sends asynchronously a stream/file to a user.
 
         :param user: is the identifier of the person you want to send it to.
         :param fsource: is a file object you want to send.
         :param name: is an optional filename for it.
-        :param size: is optional and is the espected size for it.
+        :param size: is optional and is the expected size for it.
         :param stream_type: is optional for the mime_type of the content.
+        :param in_reply_to: the original message this stream is a reply to (optional).
+                            Backends that support threaded/reply uploads may attach the
+                            stream to that message or thread.
 
         It will return a Stream object on which you can monitor the progress of it.
         """
+        if in_reply_to is None:
+            return self._bot.send_stream_request(user, fsource, name, size, stream_type)
+
+        sig = inspect.signature(self._bot.send_stream_request)
+        accepts_reply = "in_reply_to" in sig.parameters or any(
+            param.kind == inspect.Parameter.VAR_KEYWORD
+            for param in sig.parameters.values()
+        )
+        if accepts_reply:
+            return self._bot.send_stream_request(
+                user, fsource, name, size, stream_type, in_reply_to=in_reply_to
+            )
+        log.warning(
+            "Backend %s does not support in_reply_to on send_stream_request; "
+            "sending stream without reply context.",
+            type(self._bot).__name__,
+        )
         return self._bot.send_stream_request(user, fsource, name, size, stream_type)
 
     def rooms(self) -> Sequence[Room]:

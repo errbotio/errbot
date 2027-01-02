@@ -459,21 +459,25 @@ class TextBackend(ErrBot):
         name: str = None,
         size: int = None,
         stream_type: str = None,
+        in_reply_to: Optional[Message] = None,
     ) -> Stream:
         """
-        Starts a file transfer. For Slack, the size and stream_type are unsupported
+        Starts a file transfer.
 
         :param user: is the identifier of the person you want to send it to.
         :param fsource: is a file object you want to send.
         :param name: is an optional filename for it.
-        :param size: not supported in Slack backend
-        :param stream_type: not supported in Slack backend
+        :param size: optional expected size in bytes.
+        :param stream_type: optional MIME type of the content.
+        :param in_reply_to: optional original message this stream is a reply to.
 
         :return Stream: object on which you can monitor the progress of it.
         """
-        stream = Stream(user, fsource, name, size, stream_type)
+        stream = Stream(
+            user, fsource, name, size, stream_type, in_reply_to=in_reply_to
+        )
         log.debug(
-            "Requesting upload of %s to %s (size hint: %d, stream type: %s).",
+            "Requesting upload of %s to %s (size hint: %s, stream type: %s).",
             stream.name,
             stream.identifier,
             size,

@@ -26,6 +26,25 @@ You can send a threaded reply to any message using the `in_reply_to` parameter i
             # This response will be sent as a threaded reply
             self.send(msg.frm, "This is a threaded response", in_reply_to=msg)
 
+You can also pass `in_reply_to` to :func:`~errbot.botplugin.BotPlugin.send_stream_request` (experimental) to upload a
+file into a thread on backends that support threaded or reply file uploads:
+
+.. code-block:: python
+
+    import io
+    from errbot import BotPlugin, botcmd
+
+    class ThreadedUploadPlugin(BotPlugin):
+        @botcmd
+        def upload_reply(self, msg, args):
+            target = msg.frm.room if msg.is_group else msg.frm
+            self.send_stream_request(
+                target,
+                io.BytesIO(b"report contents\n"),
+                name="report.txt",
+                in_reply_to=msg,
+            )
+
 Global Thread Configuration
 ---------------------------
 
@@ -45,6 +64,7 @@ Backend Support
 Threaded replies are supported by the following backends:
 
 - Slack
+- Mattermost
 - Discord
 - Matrix
 - Telegram (in group chats)

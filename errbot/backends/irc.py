@@ -498,6 +498,7 @@ class IRCConnection(SingleServerIRCBot):
         name: Optional[str] = None,
         size: Optional[int] = None,
         stream_type: Optional[str] = None,
+        in_reply_to: Optional[Message] = None,
     ) -> Stream:
         # Creates a new connection
         dcc = self.dcc_listen("raw")
@@ -513,7 +514,9 @@ class IRCConnection(SingleServerIRCBot):
         )
         msg = subprocess.list2cmdline(msg_parts)
         self.connection.ctcp("DCC", identifier.nick, msg)
-        stream = Stream(identifier, fsource, name, size, stream_type)
+        stream = Stream(
+            identifier, fsource, name, size, stream_type, in_reply_to=in_reply_to
+        )
         self.transfers[dcc] = stream
 
         return stream
@@ -816,9 +819,10 @@ class IRCBackend(ErrBot):
         name: Optional[str] = None,
         size: Optional[int] = None,
         stream_type: Optional[str] = None,
+        in_reply_to: Optional[Message] = None,
     ) -> Stream:
         return self.conn.send_stream_request(
-            identifier, fsource, name, size, stream_type
+            identifier, fsource, name, size, stream_type, in_reply_to=in_reply_to
         )
 
     def build_reply(
